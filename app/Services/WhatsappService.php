@@ -101,6 +101,10 @@ class WhatsappService
 
         $log = $this->createLog($student, 'biometric_check_in', $message, $number);
 
+        if (! config('services.11za.enabled')) {
+            return $this->failLog($log, 'WhatsApp sending is disabled.');
+        }
+
         if (! $number) {
             return $this->failLog($log, 'Guardian WhatsApp/phone number is missing.');
         }
@@ -157,6 +161,10 @@ class WhatsappService
         );
 
         $log = $this->createLog($student, 'weekly_test_notification', $message, $number);
+
+        if (! config('services.11za.enabled')) {
+            return $this->failLog($log, 'WhatsApp sending is disabled.');
+        }
 
         if (! $number) {
             return $this->failLog($log, 'Guardian WhatsApp/phone number is missing.');
@@ -220,6 +228,10 @@ class WhatsappService
 
         $log = $this->createLog($student, 'weekly_test_result', $message, $number);
 
+        if (! config('services.11za.enabled')) {
+            return $this->failLog($log, 'WhatsApp sending is disabled.');
+        }
+
         if (! $number) {
             return $this->failLog($log, 'Guardian WhatsApp/phone number is missing.');
         }
@@ -268,6 +280,10 @@ class WhatsappService
     {
         $number = $this->studentGuardianNumber($student);
         $log = $this->createLog($student, $module, $message, $number);
+
+        if (! config('services.11za.enabled')) {
+            return $this->failLog($log, 'WhatsApp sending is disabled.');
+        }
 
         if (! $number) {
             return $this->failLog($log, 'Guardian WhatsApp/phone number is missing.');
