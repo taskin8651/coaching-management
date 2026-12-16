@@ -10,6 +10,8 @@ use Spatie\MediaLibrary\InteractsWithMedia;
 
 class Notice extends Model implements HasMedia
 {
+    use \App\Traits\BelongsToAcademicYear;
+
     use HasFactory, InteractsWithMedia;
 
     public $table = 'notices';

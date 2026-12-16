@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class FeePaymentAllocation extends Model
 {
+    use \App\Traits\BelongsToAcademicYear;
+
     public $table = 'fee_payment_allocations';
 
     protected $fillable = [

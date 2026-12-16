@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class ReportCard extends Model
 {
+    use \App\Traits\BelongsToAcademicYear;
+
     use HasFactory;
 
     protected $fillable = ['student_id', 'exam_id', 'batch_id', 'total_marks', 'marks_obtained', 'percentage', 'grade', 'rank', 'remarks', 'published_to_parent', 'published_at'];

@@ -151,7 +151,7 @@
         </div>
 
         <div class="ed-card">
-            <div class="card-head"><p class="card-title">Monthly Fee Collection ({{ now()->year }})</p><span class="view-link">This Year</span></div>
+            <div class="card-head"><p class="card-title">Monthly Fee Collection </p><span class="view-link">{{ app(\App\Services\AcademicSession::class)->year()->name }}</span></div>
             <div class="bar-chart">
                 @foreach($monthlyFee as $row)
                     <div class="bar-col"><div class="bar-line"><div class="bar-fill" style="height:{{ max(($row['value'] / $maxFee) * 100, 3) }}%"></div></div><div class="bar-label">{{ $row['label'] }}</div></div>
@@ -160,7 +160,7 @@
         </div>
 
         <div class="ed-card">
-            <div class="card-head"><p class="card-title">Enquiries Trend ({{ now()->year }})</p><span class="view-link">This Year</span></div>
+            <div class="card-head"><p class="card-title">Enquiries Trend </p><span class="view-link">{{ app(\App\Services\AcademicSession::class)->year()->name }}</span></div>
             <div class="line-chart">
                 @foreach($monthlyEnquiries as $row)
                     <div class="line-point"><div class="line-stick" style="height:{{ max(($row['value'] / $maxEnquiry) * 130, 8) }}px"></div><div class="point-dot"></div><div class="line-label">{{ $row['label'] }}</div></div>

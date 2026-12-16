@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class FeeStructureInstallment extends Model
 {
+    use \App\Traits\BelongsToAcademicYear;
+
     public $table = 'fee_structure_installments';
 
     protected $fillable = [

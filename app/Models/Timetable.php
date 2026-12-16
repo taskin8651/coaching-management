@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class Timetable extends Model
 {
+    use \App\Traits\BelongsToAcademicYear;
+
     use HasFactory;
 
     protected $fillable = ['branch_id', 'course_id', 'batch_id', 'subject_id', 'teacher_id', 'day_of_week', 'schedule_date', 'start_time', 'end_time', 'room', 'status'];

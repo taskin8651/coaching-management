@@ -55,6 +55,7 @@
                     <input type="checkbox" name="is_current" value="1" {{ old('is_current', $isEdit ? $academicYear->is_current : false) ? 'checked' : '' }}>
                     Set as current academic year
                 </label>
+                @error('is_current') <p class="field-error">{{ $message }}</p> @enderror
                 <p class="field-hint">Only one academic year can be current at a time.</p>
             </div>
         </div>

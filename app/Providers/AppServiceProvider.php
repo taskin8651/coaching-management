@@ -15,7 +15,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->scoped(\App\Services\AcademicSession::class);
+        $this->app->extend('validation.presence', fn ($original, $app) =>
+            new \App\Services\AcademicPresenceVerifier($app['db'])
+        );
     }
 
     /**

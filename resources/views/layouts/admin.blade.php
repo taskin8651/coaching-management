@@ -79,6 +79,7 @@
             </div>
 
             <div class="header-right">
+                @include('partials.academic-year')
 
                 {{-- Search --}}
                 <div class="admin-search hidden md:flex">

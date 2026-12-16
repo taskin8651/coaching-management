@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\AcademicYear;
-use App\Models\FeeStructure;
+use App\Services\AcademicSession;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Gate;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -12,6 +14,20 @@ use Symfony\Component\HttpFoundation\Response;
 
 class AcademicYearsController extends Controller
 {
+    public function selectYear(Request $request)
+    {
+        abort_unless(auth()->user()->is_admin || Gate::allows('fee_master_access'), 403);
+        $request->validate(['academic_year_id' => ['required', 'integer']]);
+        $year = AcademicYear::where('status', 'active')->findOrFail($request->academic_year_id);
+        if ($year->is_current) {
+            $request->session()->forget('academic_year_id');
+        } else {
+            $request->session()->put('academic_year_id', $year->id);
+        }
+
+        return redirect()->route('admin.home')->with('message', "Academic year switched to {$year->name}.");
+    }
+
     public function index()
     {
         abort_if(Gate::denies('fee_master_access'), Response::HTTP_FORBIDDEN, '403 Forbidden');
@@ -35,8 +51,7 @@ class AcademicYearsController extends Controller
         $data = $this->validated($request);
         $data['is_current'] = $request->boolean('is_current');
 
-        $academicYear = AcademicYear::create($data);
-        $this->syncCurrentYear($academicYear);
+        $this->saveYear(new AcademicYear(), $data);
 
         return redirect()->route('admin.academic-years.index')->with('message', 'Academic year created successfully.');
     }
@@ -55,8 +70,7 @@ class AcademicYearsController extends Controller
         $data = $this->validated($request, $academicYear);
         $data['is_current'] = $request->boolean('is_current');
 
-        $academicYear->update($data);
-        $this->syncCurrentYear($academicYear);
+        $this->saveYear($academicYear, $data);
 
         return redirect()->route('admin.academic-years.index')->with('message', 'Academic year updated successfully.');
     }
@@ -66,9 +80,9 @@ class AcademicYearsController extends Controller
         abort_if(Gate::denies('fee_master_delete'), Response::HTTP_FORBIDDEN, '403 Forbidden');
 
         abort_if(
-            FeeStructure::where('academic_year', $academicYear->name)->exists(),
+            $academicYear->is_current || $this->inUse($academicYear),
             Response::HTTP_UNPROCESSABLE_ENTITY,
-            'This academic year is used in fee structures and cannot be deleted. Mark it inactive instead.'
+            'Current or linked academic years cannot be deleted.'
         );
 
         $academicYear->delete();
@@ -80,9 +94,11 @@ class AcademicYearsController extends Controller
     {
         abort_if(Gate::denies('fee_master_delete'), Response::HTTP_FORBIDDEN, '403 Forbidden');
 
-        AcademicYear::whereIn('id', request('ids'))
-            ->whereNotIn('name', FeeStructure::whereNotNull('academic_year')->pluck('academic_year')->unique())
-            ->delete();
+        foreach (AcademicYear::whereIn('id', request('ids'))->where('is_current', false)->get() as $year) {
+            if (! $this->inUse($year)) {
+                $year->delete();
+            }
+        }
 
         return response(null, Response::HTTP_NO_CONTENT);
     }
@@ -103,12 +119,39 @@ class AcademicYearsController extends Controller
         ]);
     }
 
-    private function syncCurrentYear(AcademicYear $academicYear): void
+    private function inUse(AcademicYear $year): bool
     {
-        if (! $academicYear->is_current) {
-            return;
+        foreach (AcademicSession::TABLES as $table) {
+            if (DB::table($table)->where('academic_year_id', $year->id)->exists()) {
+                return true;
+            }
         }
 
-        AcademicYear::where('id', '!=', $academicYear->id)->update(['is_current' => false]);
+        return DB::table('receipt_number_sequences')->where('academic_year', $year->name)->exists();
+    }
+
+    private function saveYear(AcademicYear $year, array $data): void
+    {
+        DB::transaction(function () use ($year, $data) {
+            $years = AcademicYear::orderBy('id')->lockForUpdate()->get();
+            if ($year->exists) {
+                $year = $years->findOrFail($year->id);
+                if ($year->name !== $data['name'] && $this->inUse($year)) {
+                    throw ValidationException::withMessages(['name' => 'A linked academic year cannot be renamed.']);
+                }
+            }
+
+            if ($year->is_current && ! $data['is_current']) {
+                throw ValidationException::withMessages(['is_current' => 'Set another year as current first.']);
+            }
+            if ($data['is_current']) {
+                if ($data['status'] !== 'active') {
+                    throw ValidationException::withMessages(['is_current' => 'The current year must be active.']);
+                }
+                AcademicYear::where('is_current', true)->when($year->exists, fn ($q) => $q->whereKeyNot($year->id))->update(['is_current' => false]);
+            }
+
+            $year->fill($data)->save();
+        });
     }
 }

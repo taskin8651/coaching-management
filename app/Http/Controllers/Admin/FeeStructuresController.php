@@ -506,7 +506,7 @@ class FeeStructuresController extends Controller
             ->pluck('name', 'id')
             ->prepend(trans('global.pleaseSelect'), '');
 
-        $academicYears = AcademicYear::where('status', 'active')
+        $academicYears = AcademicYear::whereKey(app(\App\Services\AcademicSession::class)->year()->id)
             ->orderByDesc('is_current')
             ->orderByDesc('name')
             ->pluck('name', 'name')
@@ -596,9 +596,9 @@ class FeeStructuresController extends Controller
             return;
         }
 
-        if (! AcademicYear::where('name', $academicYear)->where('status', 'active')->exists()) {
+        if (app(\App\Services\AcademicSession::class)->year()->name !== $academicYear) {
             throw ValidationException::withMessages([
-                'academic_year' => 'Selected academic year is not active.',
+                'academic_year' => 'Switch to the requested academic year first.',
             ]);
         }
     }

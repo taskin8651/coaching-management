@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class Concession extends Model
 {
+    use \App\Traits\BelongsToAcademicYear;
+
     use Auditable;
 
     public $table = 'concessions';

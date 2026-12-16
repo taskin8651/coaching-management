@@ -9,6 +9,8 @@ use Spatie\MediaLibrary\InteractsWithMedia;
 
 class Homework extends Model implements HasMedia
 {
+    use \App\Traits\BelongsToAcademicYear;
+
     use HasFactory, InteractsWithMedia;
 
     public $table = 'homeworks';
