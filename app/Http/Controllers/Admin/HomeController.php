@@ -102,7 +102,7 @@ class HomeController extends Controller
             'payment_date',
             'paid_amount'
         );
-        $monthlyEnquiries = $this->monthlyCountSeries((clone $enquiriesQuery), 'created_at');
+        $monthlyEnquiries = $this->monthlySeries((clone $enquiriesQuery), 'created_at');
 
         $recentFeePayments = (clone $feeQuery)
             ->with(['student.user', 'batch'])
@@ -528,32 +528,28 @@ class HomeController extends Controller
         return $this->scopeBranch($query, $scope);
     }
 
-    private function monthlySeries(Builder $query, string $dateColumn, string $sumColumn): Collection
+    private function monthlySeries(Builder $query, string $dateColumn, ?string $sumColumn = null): Collection
     {
-        $data = $query
-            ->whereYear($dateColumn, now()->year)
-            ->selectRaw("MONTH($dateColumn) as month, SUM($sumColumn) as total")
-            ->groupBy('month')
-            ->pluck('total', 'month');
+        $year = app(\App\Services\AcademicSession::class)->year();
+        $from = $year->startsOn();
+        $to = $year->endsOn();
+        $aggregate = $sumColumn ? "SUM($sumColumn)" : 'COUNT(*)';
+        $period = $query->getConnection()->getDriverName() === 'sqlite'
+            ? "strftime('%Y-%m', $dateColumn)"
+            : "DATE_FORMAT($dateColumn, '%Y-%m')";
+        $data = $query->whereBetween($dateColumn, [$from, $to])
+            ->selectRaw("$period as period, $aggregate as total")
+            ->groupBy('period')->pluck('total', 'period');
 
-        return collect(range(1, 12))->map(fn ($month) => [
-            'label' => Carbon::create()->month($month)->format('M'),
-            'value' => (float) ($data[$month] ?? 0),
-        ]);
-    }
+        $series = collect();
+        for ($month = $from->copy()->startOfMonth(); $month <= $to; $month->addMonth()) {
+            $series->push([
+                'label' => $month->format('M'),
+                'value' => (float) ($data[$month->format('Y-m')] ?? 0),
+            ]);
+        }
 
-    private function monthlyCountSeries(Builder $query, string $dateColumn): Collection
-    {
-        $data = $query
-            ->whereYear($dateColumn, now()->year)
-            ->selectRaw("MONTH($dateColumn) as month, COUNT(*) as total")
-            ->groupBy('month')
-            ->pluck('total', 'month');
-
-        return collect(range(1, 12))->map(fn ($month) => [
-            'label' => Carbon::create()->month($month)->format('M'),
-            'value' => (int) ($data[$month] ?? 0),
-        ]);
+        return $series;
     }
 
     private function examAverage(array $scope, ?Collection $studentIds, ?Collection $batchIds): float
@@ -582,7 +578,8 @@ class HomeController extends Controller
     private function examTrend(array $scope, ?Collection $studentIds, ?Collection $batchIds): Collection
     {
         return collect([2, 1, 0])->map(function ($monthsAgo) use ($scope, $studentIds, $batchIds) {
-            $month = now()->copy()->subMonths($monthsAgo);
+            $year = app(\App\Services\AcademicSession::class)->year();
+            $month = now()->min($year->endsOn())->max($year->startsOn())->subMonthsNoOverflow($monthsAgo);
 
             $query = ExamResult::query()
                 ->whereHas('exam', fn ($q) => $q->whereYear('exam_date', $month->year)->whereMonth('exam_date', $month->month));

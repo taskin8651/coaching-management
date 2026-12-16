@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class TimetableSubstitution extends Model
 {
+    use \App\Traits\BelongsToAcademicYear;
+
     use HasFactory;
 
     protected $fillable = ['timetable_id', 'original_teacher_id', 'substitute_teacher_id', 'substitution_date', 'reason', 'changed_by_id', 'change_note'];

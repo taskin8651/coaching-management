@@ -18,8 +18,11 @@ class FeePaymentRefundableAmountTest extends TestCase
         config(['database.connections.sqlite.database' => ':memory:']);
         DB::purge('sqlite');
 
+        (require database_path('migrations/2026_09_15_000001_create_academic_years_table.php'))->up();
+
         Schema::create('fee_payments', function (Blueprint $table) {
             $table->increments('id');
+            $table->unsignedBigInteger('academic_year_id');
             $table->string('payment_status')->default('completed');
             $table->decimal('paid_amount', 10, 2)->default(0);
             $table->timestamps();
@@ -27,6 +30,7 @@ class FeePaymentRefundableAmountTest extends TestCase
 
         Schema::create('student_credit_transactions', function (Blueprint $table) {
             $table->increments('id');
+            $table->unsignedBigInteger('academic_year_id');
             $table->unsignedInteger('fee_payment_id')->nullable();
             $table->string('type');
             $table->string('source');
@@ -35,6 +39,7 @@ class FeePaymentRefundableAmountTest extends TestCase
 
         Schema::create('refunds', function (Blueprint $table) {
             $table->increments('id');
+            $table->unsignedBigInteger('academic_year_id');
             $table->unsignedInteger('fee_payment_id')->nullable();
             $table->string('approval_status');
             $table->string('status');

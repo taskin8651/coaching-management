@@ -39,6 +39,9 @@ trait CsvImportTrait
                 }
 
                 if (count($tmp) > 0) {
+                    if (in_array(\App\Traits\BelongsToAcademicYear::class, class_uses_recursive($model), true)) {
+                        $tmp['academic_year_id'] = app(\App\Services\AcademicSession::class)->year()->id;
+                    }
                     $insert[] = $tmp;
                 }
             }

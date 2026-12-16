@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class StudentFeeLedger extends Model
 {
+    use \App\Traits\BelongsToAcademicYear;
+
     public $table = 'student_fee_ledgers';
 
     protected $fillable = [

@@ -9,6 +9,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class Exam extends Model
 {
+    use \App\Traits\BelongsToAcademicYear;
+
     use HasFactory;
 
     public $table = 'exams';

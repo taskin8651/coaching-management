@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class EnquiryFollowUp extends Model
 {
+    use \App\Traits\BelongsToAcademicYear;
+
     use HasFactory;
 
     public $table = 'enquiry_follow_ups';

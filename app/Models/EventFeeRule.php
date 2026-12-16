@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class EventFeeRule extends Model
 {
+    use \App\Traits\BelongsToAcademicYear;
+
     public $table = 'event_fee_rules';
 
     protected $fillable = [

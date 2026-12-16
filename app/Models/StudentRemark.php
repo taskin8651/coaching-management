@@ -9,6 +9,8 @@ use Spatie\MediaLibrary\InteractsWithMedia;
 
 class StudentRemark extends Model implements HasMedia
 {
+    use \App\Traits\BelongsToAcademicYear;
+
     use HasFactory, InteractsWithMedia;
 
     protected $fillable = ['student_id', 'teacher_id', 'created_by_id', 'remark_type', 'remark_date', 'title', 'remark', 'visible_to_parent', 'approval_status', 'approved_by_id', 'approved_at'];

@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class Expense extends Model
 {
+    use \App\Traits\BelongsToAcademicYear;
+
     use HasFactory;
 
     public $table = 'expenses';

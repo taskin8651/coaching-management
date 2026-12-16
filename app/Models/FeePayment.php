@@ -9,6 +9,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class FeePayment extends Model
 {
+    use \App\Traits\BelongsToAcademicYear;
+
     use HasFactory, Auditable;
 
     public $table = 'fee_payments';

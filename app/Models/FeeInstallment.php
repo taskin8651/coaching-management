@@ -9,6 +9,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class FeeInstallment extends Model
 {
+    use \App\Traits\BelongsToAcademicYear;
+
     use HasFactory, Auditable;
 
     protected $fillable = [

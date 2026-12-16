@@ -10,6 +10,8 @@ use Spatie\MediaLibrary\InteractsWithMedia;
 
 class FacultyLogBook extends Model implements HasMedia
 {
+    use \App\Traits\BelongsToAcademicYear;
+
     use HasFactory, InteractsWithMedia;
 
     public $table = 'faculty_log_books';

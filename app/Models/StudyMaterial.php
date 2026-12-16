@@ -10,6 +10,8 @@ use Spatie\MediaLibrary\InteractsWithMedia;
 
 class StudyMaterial extends Model implements HasMedia
 {
+    use \App\Traits\BelongsToAcademicYear;
+
     use HasFactory, InteractsWithMedia;
 
     public $table = 'study_materials';

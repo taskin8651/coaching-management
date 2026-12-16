@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class StudentCreditTransaction extends Model
 {
+    use \App\Traits\BelongsToAcademicYear;
+
     public $table = 'student_credit_transactions';
 
     protected $fillable = [

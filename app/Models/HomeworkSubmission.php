@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class HomeworkSubmission extends Model
 {
+    use \App\Traits\BelongsToAcademicYear;
+
     use HasFactory;
 
     protected $fillable = ['homework_id', 'student_id', 'status', 'submitted_at', 'remarks', 'unique_key'];

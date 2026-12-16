@@ -169,6 +169,9 @@ Route::delete('fee-heads/destroy', 'FeeHeadsController@massDestroy')->name('fee-
 Route::resource('fee-heads', 'FeeHeadsController');
 
 // Academic Years
+Route::post('academic-years/switch', 'AcademicYearsController@selectYear')->name('academic-years.switch');
+Route::get('students/{student}/promote', 'StudentsController@promotion')->name('students.promotion');
+Route::post('students/{student}/promote', 'StudentsController@promote')->name('students.promote');
 Route::delete('academic-years/destroy', 'AcademicYearsController@massDestroy')->name('academic-years.massDestroy');
 Route::resource('academic-years', 'AcademicYearsController')->except(['show']);
 

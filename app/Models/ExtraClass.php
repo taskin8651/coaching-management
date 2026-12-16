@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class ExtraClass extends Model
 {
+    use \App\Traits\BelongsToAcademicYear;
+
     use HasFactory;
 
     public $table = 'extra_classes';

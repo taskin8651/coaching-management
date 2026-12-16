@@ -176,6 +176,9 @@
                                 @endcan
 
                                 @can('student_edit')
+                                    @can('student_create')
+                                        <a class="btn-outline" href="{{ route('admin.students.promotion', $student) }}">Promote</a>
+                                    @endcan
                                     <a href="{{ route('admin.students.edit', $student->id) }}" class="btn-outline btn-outline-edit">
                                         <i class="fas fa-pencil-alt"></i>
                                         Edit

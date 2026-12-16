@@ -7,6 +7,9 @@ use App\Http\Controllers\Admin\Concerns\AppliesErpScope;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreStudentRequest;
 use App\Http\Requests\UpdateStudentRequest;
+use App\Models\AcademicYear;
+use App\Services\AcademicSession;
+use App\Services\StudentPromotion;
 use App\Models\Batch;
 use App\Models\Branch;
 use App\Models\Course;
@@ -190,6 +193,39 @@ class StudentsController extends Controller
         $student->load(['user', 'branch', 'course', 'batch']);
 
         return view('admin.students.show', compact('student'));
+    }
+
+    private function authorizePromotion(Student $student): void
+    {
+        abort_unless(Gate::allows('student_create') && Gate::allows('student_edit'), 403);
+        abort_if($this->isStudent() || $this->isTeacher(), 403);
+        $this->checkStudentAccess($student);
+    }
+
+    public function promotion(Student $student, AcademicSession $session)
+    {
+        $this->authorizePromotion($student);
+        $years = AcademicYear::where('status', 'active')->get()
+            ->filter(fn ($year) => $year->startsOn()->gt($session->year()->startsOn()))
+            ->sortBy(fn ($year) => $year->startsOn());
+        $batches = Batch::withoutGlobalScope('academicYear')
+            ->where('branch_id', $student->branch_id)->where('status', 'active')
+            ->whereIn('academic_year_id', $years->modelKeys())->orderBy('name')->get()
+            ->groupBy('academic_year_id');
+
+        return view('admin.students.promote', compact('student', 'years', 'batches'));
+    }
+
+    public function promote(Student $student, Request $request, StudentPromotion $promotion)
+    {
+        $this->authorizePromotion($student);
+        $data = $request->validate([
+            'target_batch' => ['required', 'integer'],
+            'class_name' => ['nullable', 'string', 'max:255'],
+        ]);
+        $promotion->promote($student, (int) $data['target_batch'], $data['class_name'] ?? null);
+
+        return redirect()->route('admin.students.index')->with('message', 'Student promoted. Switch years to view the new admission.');
     }
 
     public function edit(Student $student)

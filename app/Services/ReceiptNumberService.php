@@ -46,17 +46,9 @@ class ReceiptNumberService
         });
     }
 
-    /**
-     * Indian academic-year cycle (Apr–Mar), e.g. a payment dated 2026-08-24 resolves to "2026-27",
-     * one dated 2027-02-10 also resolves to "2026-27".
-     */
     public function academicYearFor(\DateTimeInterface $date): string
     {
-        $year = (int) $date->format('Y');
-        $month = (int) $date->format('n');
-
-        $startYear = $month >= 4 ? $year : $year - 1;
-
-        return $startYear . '-' . substr((string) ($startYear + 1), -2);
+        // Late and advance payments follow the selected academic session.
+        return app(AcademicSession::class)->year()->name;
     }
 }
