@@ -8,6 +8,16 @@ use PHPUnit\Framework\TestCase;
 
 class BiometricAttendanceServiceTest extends TestCase
 {
+    public function test_it_requires_an_exact_non_empty_device_id_match(): void
+    {
+        $service = new BiometricAttendanceService();
+
+        $this->assertTrue($service->matchesDeviceId('DEVICE-A', 'DEVICE-A'));
+        $this->assertFalse($service->matchesDeviceId('DEVICE-A', 'DEVICE-B'));
+        $this->assertFalse($service->matchesDeviceId(null, 'DEVICE-A'));
+        $this->assertFalse($service->matchesDeviceId('DEVICE-A', null));
+    }
+
     public function test_it_normalizes_uppercase_punch_types_for_all_user_roles(): void
     {
         $service = new BiometricAttendanceService();

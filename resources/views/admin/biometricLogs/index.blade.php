@@ -56,6 +56,7 @@
                     <th>Device</th>
                     <th>Status</th>
                     <th>Message</th>
+                    <th>Payload</th>
                 </tr>
             </thead>
 
@@ -128,6 +129,17 @@
                             <p class="table-sub-text" style="max-width:280px;">
                                 {{ $log->processing_message ?? '-' }}
                             </p>
+                        </td>
+
+                        <td>
+                            @if($log->raw_payload)
+                                <details>
+                                    <summary style="cursor:pointer;color:#4F46E5;font-weight:600;">View payload</summary>
+                                    <pre style="max-width:360px;max-height:280px;overflow:auto;white-space:pre-wrap;word-break:break-word;margin-top:8px;padding:10px;border-radius:6px;background:#F8FAFC;font-size:12px;">{{ json_encode($log->raw_payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) }}</pre>
+                                </details>
+                            @else
+                                <span style="font-size:12px;color:#94A3B8;">—</span>
+                            @endif
                         </td>
                     </tr>
                 @endforeach

@@ -26,7 +26,7 @@ class BiometricAttendanceController extends Controller
             'user_type' => ['required', 'in:student,staff,teacher'],
             'punch_time' => ['required', 'date'],
             'punch_type' => ['required', 'string'],
-            'device_id' => ['nullable', 'string', 'max:255'],
+            'device_id' => ['required', 'string', 'max:255'],
         ]);
 
         $data['punch_type'] = $service->normalizePunchType($data['punch_type'] ?? null);
@@ -38,10 +38,13 @@ class BiometricAttendanceController extends Controller
 
         $service->process($log);
 
+        $processedStatus = $log->fresh()->processed_status;
+
         return response()->json([
-            'success' => true,
+            'success' => $processedStatus === 'processed',
             'log_id' => $log->id,
-            'processed_status' => $log->fresh()->processed_status,
-        ], 201);
+            'processed_status' => $processedStatus,
+            'processing_message' => $log->fresh()->processing_message,
+        ], $processedStatus === 'processed' ? 201 : 422);
     }
 }

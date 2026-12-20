@@ -28,21 +28,36 @@ class DeviceApiController extends Controller
 
     public function attendance(Request $request, BiometricAttendanceService $service): JsonResponse
     {
-        $transactions = $request->input('trans', []);
+        $payload = $this->decode($request);
+        $transactions = $payload['trans'] ?? null;
+
+        if (! is_array($transactions)) {
+            $transactions = isset($payload['punchId']) || isset($payload['txnId']) ? [$payload] : [];
+        }
+
         $response = [];
 
         foreach ($transactions as $txn) {
             try {
                 $punchId = $txn['punchId'] ?? null;
+                $deviceId = trim((string) ($txn['dvcId'] ?? ''));
                 $txnTime = Carbon::parse($txn['txnDateTime'] ?? now());
                 $mode = $service->normalizePunchType($txn['mode'] ?? 'IN');
 
-                // Detect user type by checking Student, Staff, Teacher
-                $userType = $this->detectUserType($punchId);
+                if ($punchId === null || $deviceId === '') {
+                    $response[] = [
+                        'txnId' => $txn['txnId'] ?? null,
+                        'status' => 0,
+                    ];
+                    continue;
+                }
+
+                // Detect user type only when the biometric ID belongs to this device.
+                $userType = $this->detectUserType((string) $punchId, $deviceId);
 
                 if (!$userType) {
                     $response[] = [
-                        'txnId' => $txn['txnId'],
+                        'txnId' => $txn['txnId'] ?? null,
                         'status' => 0,
                     ];
                     continue;
@@ -54,17 +69,18 @@ class DeviceApiController extends Controller
                     'user_type'         => $userType,
                     'punch_time'        => $txnTime,
                     'punch_type'        => $mode,
-                    'device_id'         => $txn['dvcId'] ?? null,
+                    'device_id'         => $deviceId,
                     'raw_payload'       => $txn,
                     'processed_status'  => 'pending',
                 ]);
 
                 // Process using BiometricAttendanceService
                 $service->process($deviceLog);
+                $processed = $deviceLog->fresh()->processed_status === 'processed';
 
                 $response[] = [
-                    'txnId' => $txn['txnId'],
-                    'status' => 1,
+                    'txnId' => $txn['txnId'] ?? null,
+                    'status' => $processed ? 1 : 0,
                 ];
 
             } catch (\Throwable $e) {
@@ -88,19 +104,19 @@ class DeviceApiController extends Controller
     }
 
     /**
-     * Detect user type by checking if biometric_id exists in Student, Staff, or Teacher
+     * Detect user type by checking biometric_id and device_id together.
      */
-    private function detectUserType(string $biometricId): ?string
+    private function detectUserType(string $biometricId, string $deviceId): ?string
     {
-        if (Student::where('biometric_id', $biometricId)->exists()) {
+        if (Student::where('biometric_id', $biometricId)->where('device_id', $deviceId)->exists()) {
             return 'student';
         }
 
-        if (Staff::where('biometric_id', $biometricId)->exists()) {
+        if (Staff::where('biometric_id', $biometricId)->where('device_id', $deviceId)->exists()) {
             return 'staff';
         }
 
-        if (Teacher::where('biometric_id', $biometricId)->exists()) {
+        if (Teacher::where('biometric_id', $biometricId)->where('device_id', $deviceId)->exists()) {
             return 'teacher';
         }
 

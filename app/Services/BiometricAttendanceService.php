@@ -24,6 +24,14 @@ class BiometricAttendanceService
         return in_array($normalized, ['in', 'out'], true) ? $normalized : 'in';
     }
 
+    public function matchesDeviceId(?string $registeredDeviceId, ?string $incomingDeviceId): bool
+    {
+        $registeredDeviceId = trim((string) $registeredDeviceId);
+        $incomingDeviceId = trim((string) $incomingDeviceId);
+
+        return $registeredDeviceId !== '' && $incomingDeviceId !== '' && hash_equals($registeredDeviceId, $incomingDeviceId);
+    }
+
     public function inferStaffPunchType(StaffAttendance $attendance, ?string $punchType): string
     {
         if (! $attendance->first_in_time) {
@@ -63,10 +71,12 @@ class BiometricAttendanceService
 
     private function processStudentLog(BiometricDeviceLog $log): void
     {
-        $student = Student::where('biometric_id', $log->biometric_user_id)->first();
+        $student = Student::where('biometric_id', $log->biometric_user_id)
+            ->get()
+            ->first(fn (Student $candidate) => $this->matchesDeviceId($candidate->device_id, $log->device_id));
 
         if (! $student) {
-            $this->fail($log, 'Student biometric id not found.');
+            $this->fail($log, 'Student biometric id/device id combination not found.');
             return;
         }
 
@@ -120,10 +130,12 @@ class BiometricAttendanceService
 
     private function processTeacherLog(BiometricDeviceLog $log): void
     {
-        $teacher = Teacher::where('biometric_id', $log->biometric_user_id)->first();
+        $teacher = Teacher::where('biometric_id', $log->biometric_user_id)
+            ->get()
+            ->first(fn (Teacher $candidate) => $this->matchesDeviceId($candidate->device_id, $log->device_id));
 
         if (! $teacher) {
-            $this->fail($log, 'Teacher biometric id not found.');
+            $this->fail($log, 'Teacher biometric id/device id combination not found.');
             return;
         }
 
@@ -136,10 +148,12 @@ class BiometricAttendanceService
 
     private function processStaffLog(BiometricDeviceLog $log): void
     {
-        $staff = Staff::where('biometric_id', $log->biometric_user_id)->first();
+        $staff = Staff::where('biometric_id', $log->biometric_user_id)
+            ->get()
+            ->first(fn (Staff $candidate) => $this->matchesDeviceId($candidate->device_id, $log->device_id));
 
         if (! $staff) {
-            $this->fail($log, 'Staff biometric id not found.');
+            $this->fail($log, 'Staff biometric id/device id combination not found.');
             return;
         }
 
@@ -320,7 +334,7 @@ class BiometricAttendanceService
         $logBook->save();
     }
 
-    private function inferTeacherPunchType(StaffAttendance $attendance, Carbon $punchTime, ?array $bounds, ?string $punchType): string
+    public function inferTeacherPunchType(StaffAttendance $attendance, Carbon $punchTime, ?array $bounds, ?string $punchType): string
     {
         if (! $attendance->first_in_time) {
             return 'in';
