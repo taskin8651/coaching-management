@@ -19,6 +19,7 @@ use App\Models\StudyMaterial;
 use App\Models\TeacherAssignment;
 use App\Models\Timetable;
 use Carbon\Carbon;
+use App\Services\PortalSchedule;
 use Gate;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -201,25 +202,22 @@ class MyPortalController extends Controller
             ->distinct('teacher_id')
             ->count('teacher_id');
 
-        $classesPerWeek = Timetable::query()
-            ->when($studentBatchIds->isNotEmpty(), fn ($q) => $q->whereIn('batch_id', $studentBatchIds), fn ($q) => $q->whereRaw('1 = 0'))
-            ->where('status', '!=', 'cancelled')
-            ->count();
-
-        $timetables = Timetable::with(['subject', 'batch'])
-            ->when($studentBatchIds->isNotEmpty(), fn ($q) => $q->whereIn('batch_id', $studentBatchIds), fn ($q) => $q->whereRaw('1 = 0'))
-            ->where('status', '!=', 'cancelled')
-            ->orderBy('start_time')
-            ->get();
-
+        $timetables = PortalSchedule::week(
+            Timetable::with(['subject', 'batch'])->whereIn('batch_id', $studentBatchIds), $today
+        );
+        $classesPerWeek = $timetables->count();
         $weekDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+        if ($timetables->contains('day_of_week', 'Sunday')) {
+            $weekDays[] = 'Sunday';
+        }
+        $weekStart = $today->copy()->startOfWeek(Carbon::MONDAY);
         $timeSlots = $timetables->map(fn ($row) => substr((string) $row->start_time, 0, 5) . ' - ' . substr((string) $row->end_time, 0, 5))
             ->unique()
             ->values();
         $timetableRows = $timeSlots->map(function ($slot) use ($weekDays, $timetables) {
             [$start, $end] = array_map('trim', explode('-', $slot));
             $days = collect($weekDays)->mapWithKeys(function ($day) use ($timetables, $start, $end) {
-                $class = $timetables->first(function ($row) use ($day, $start, $end) {
+                $class = $timetables->filter(function ($row) use ($day, $start, $end) {
                     return strcasecmp((string) $row->day_of_week, $day) === 0
                         && substr((string) $row->start_time, 0, 5) === $start
                         && substr((string) $row->end_time, 0, 5) === $end;
@@ -253,12 +251,9 @@ class MyPortalController extends Controller
         $teacherStats = [];
 
         if ($scope['is_teacher'] && $scope['teacher_id']) {
-            $teacherTimetables = Timetable::with(['batch', 'subject'])
-                ->where('teacher_id', $scope['teacher_id'])
-                ->where('status', '!=', 'cancelled')
-                ->orderBy('day_of_week')
-                ->orderBy('start_time')
-                ->get();
+            $teacherTimetables = PortalSchedule::week(
+                Timetable::with(['batch', 'subject'])->where('teacher_id', $scope['teacher_id']), $today
+            );
 
             $facultyLogs = FacultyLogBook::with(['batch', 'subject'])
                 ->where('teacher_id', $scope['teacher_id'])
@@ -301,6 +296,7 @@ class MyPortalController extends Controller
             'classesPerWeek',
             'recentNotices',
             'weekDays',
+            'weekStart',
             'timetableRows',
             'studentAttendances',
             'homeworks',

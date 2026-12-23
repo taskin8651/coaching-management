@@ -258,5 +258,6 @@
 
 @yield('scripts')
 
+@include('partials.karma')
 </body>
 </html>
