@@ -100,7 +100,7 @@
         </div>
 
         <div class="portal-card mb-3">
-            <div class="portal-card-head"><p class="portal-card-title">My Timetable</p></div>
+            <div class="portal-card-head"><p class="portal-card-title">My Timetable · {{ $weekStart->format('d M') }} – {{ $weekStart->copy()->addDays(6)->format('d M Y') }}</p></div>
             <div class="portal-table-wrap">
                 <table class="portal-table">
                     <thead><tr><th>Day</th><th>Time</th><th>Subject</th><th>Batch</th><th>Room</th></tr></thead>
@@ -435,13 +435,13 @@
         </div>
 
         <div class="portal-card">
-            <div class="portal-card-head"><p class="portal-card-title">My Timetable</p></div>
+            <div class="portal-card-head"><p class="portal-card-title">My Timetable · {{ $weekStart->format('d M') }} – {{ $weekStart->copy()->addDays(6)->format('d M Y') }}</p></div>
             <div class="portal-table-wrap">
                 <table class="portal-table timetable-table">
                     <thead>
                         <tr>
                             <th>Time</th>
-                            @foreach($weekDays as $day)<th>{{ $day }}</th>@endforeach
+                            @foreach($weekDays as $day)<th>{{ $day }}<br>{{ $weekStart->copy()->addDays($loop->index)->format('d M') }}</th>@endforeach
                         </tr>
                     </thead>
                     <tbody>
@@ -449,14 +449,14 @@
                             <tr>
                                 <td><strong>{{ $row['slot'] }}</strong></td>
                                 @foreach($weekDays as $day)
-                                    @php $class = $row['days'][$day] ?? null; @endphp
+
                                     <td>
-                                        @if($class)
+                                        @forelse($row['days'][$day] as $class)
                                             <span class="subject-chip">{{ $class->subject->name ?? 'Class' }}</span>
                                             <div class="empty-line">{{ $class->batch->name ?? '' }}</div>
-                                        @else
+                                        @empty
                                             <span class="empty-line">-</span>
-                                        @endif
+                                        @endforelse
                                     </td>
                                 @endforeach
                             </tr>

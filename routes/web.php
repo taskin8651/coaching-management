@@ -21,6 +21,17 @@ Auth::routes();
 
 Route::group(['prefix' => 'admin', 'as' => 'admin.', 'namespace' => 'Admin', 'middleware' => ['auth']], function () {
 Route::get('/', 'HomeController@index')->name('home');
+    Route::match(['get', 'post'], 'karma/library', 'KarmaController@library')->middleware('throttle:30,1')->name('karma.library');
+    Route::post('karma/history', 'KarmaHistoryController@history')->middleware('throttle:60,1')->name('karma.history');
+    Route::post('karma/index-document', 'KarmaController@indexDocument')->middleware('throttle:60,1')->name('karma.index');
+    Route::get('karma/chat', 'KarmaController@chat')->name('karma.chat');
+    Route::match(['get', 'post'], 'karma/training', 'KarmaTrainingController@page')->name('karma.training');
+    Route::post('karma/training/queue', 'KarmaTrainingController@queue')->middleware('throttle:60,1')->name('karma.queue');
+    Route::get('karma/study', 'KarmaStudyController@page')->name('karma.study');
+    Route::post('karma/practice', 'KarmaStudyController@practice')->middleware('throttle:30,1')->name('karma.practice');
+    Route::post('karma/report', 'KarmaStudyController@report')->middleware('throttle:30,1')->name('karma.report');
+    Route::post('karma/ask', 'KarmaController@ask')->middleware('throttle:12,1')->name('karma.ask');
+    Route::match(['get', 'post'], 'karma/guide', 'KarmaController@guide')->middleware('throttle:20,1')->name('karma.guide');
     Route::get('my-portal', 'MyPortalController@index')->name('my-portal.index');
     // Permissions
     Route::delete('permissions/destroy', 'PermissionsController@massDestroy')->name('permissions.massDestroy');
