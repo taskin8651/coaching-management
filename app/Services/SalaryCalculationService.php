@@ -7,8 +7,12 @@ use App\Models\FacultyLogBook;
 use App\Models\SalaryPayment;
 use App\Models\Staff;
 use App\Models\StaffAttendance;
+use App\Models\StaffTimetable;
 use App\Models\Teacher;
+use App\Models\Timetable;
+use App\Models\TimetableSubstitution;
 use Carbon\Carbon;
+use Carbon\CarbonPeriod;
 use Illuminate\Support\Facades\DB;
 
 class SalaryCalculationService
@@ -31,9 +35,10 @@ class SalaryCalculationService
         $workingDays = $this->workingDaysCalculator->workingDays($teacher->branch_id, $start, $end);
         $minuteRate = (float) ($teacher->minute_rate ?: (($teacher->salary ?: 0) / max(1, $workingDays * 60)));
 
-        $logs = FacultyLogBook::where('teacher_id', $teacher->id)
+        $logs = FacultyLogBook::with(['batch', 'subject'])->where('teacher_id', $teacher->id)
             ->whereBetween('lecture_date', [$start->toDateString(), $end->toDateString()])
             ->get();
+        $attendanceSummary = $this->attendanceSummary('teacher_id', $teacher->id, $start, $end);
 
         $approvedExtraClasses = ExtraClass::where('teacher_id', $teacher->id)
             ->where('approval_status', 'approved')
@@ -75,7 +80,21 @@ class SalaryCalculationService
                 'salary_type' => 'hourly',
                 'minute_rate' => $minuteRate,
                 'working_days_in_month' => $workingDays,
-                'regular_log_ids' => $logs->pluck('id')->all(),
+                'attendance' => $attendanceSummary,
+                'lectures' => $logs->map(fn (FacultyLogBook $log) => [
+                    'date' => Carbon::parse($log->lecture_date)->toDateString(),
+                    'status' => $log->log_status,
+                    'approval_status' => $log->approval_status,
+                    'scheduled_start_time' => $log->scheduled_start_time,
+                    'scheduled_end_time' => $log->scheduled_end_time,
+                    'actual_start_time' => $log->actual_start_time,
+                    'actual_end_time' => $log->actual_end_time,
+                    'scheduled_minutes' => (int) $log->scheduled_minutes,
+                    'salary_minutes' => (int) $log->salary_minutes,
+                    'salary_eligible' => (bool) $log->is_salary_eligible,
+                    'batch' => $log->batch->name ?? null,
+                    'subject' => $log->subject->name ?? null,
+                ])->values()->all(),
                 'extra_class_ids' => $approvedExtraClasses->pluck('id')->all(),
             ],
         ];
@@ -134,6 +153,7 @@ class SalaryCalculationService
                 'per_day_rate' => $attendance['per_day_rate'],
                 'working_days_in_month' => $attendance['working_days_in_month'],
                 'attendance_deduction' => $attendance['deduction_amount'],
+                'attendance' => $attendance['summary'],
             ],
         ];
     }
@@ -178,7 +198,9 @@ class SalaryCalculationService
             ->whereBetween('attendance_date', [$start->toDateString(), $end->toDateString()])
             ->get();
 
-        $totalMinutes = (int) $attendances->sum('worked_minutes');
+        $attendanceSummary = $this->attendanceSummary('staff_id', $staff->id, $start, $end, $attendances);
+
+        $totalMinutes = (int) $attendances->whereIn('status', ['present', 'late', 'half_day'])->sum('worked_minutes');
         $grossSalary = ($totalMinutes / 60) * $hourlyRate;
 
         return [
@@ -196,7 +218,7 @@ class SalaryCalculationService
             'due_amount' => round($grossSalary, 2),
             'payment_status' => 'due',
             'total_scheduled_lectures' => 0,
-            'attended_lectures' => $attendances->where('worked_minutes', '>', 0)->count(),
+            'attended_lectures' => $attendances->whereIn('status', ['present', 'late', 'half_day'])->where('worked_minutes', '>', 0)->count(),
             'missed_lectures' => 0,
             'late_joined_lectures' => 0,
             'total_scheduled_minutes' => 0,
@@ -209,6 +231,7 @@ class SalaryCalculationService
                 'salary_type' => 'hourly',
                 'hourly_rate' => $hourlyRate,
                 'total_worked_minutes' => $totalMinutes,
+                'attendance' => $attendanceSummary,
                 'attendance_ids' => $attendances->pluck('id')->all(),
             ],
         ];
@@ -242,11 +265,11 @@ class SalaryCalculationService
             'due_amount' => round($netSalary, 2),
             'payment_status' => 'due',
             'total_scheduled_lectures' => 0,
-            'attended_lectures' => $attendances->where('worked_minutes', '>', 0)->count(),
+            'attended_lectures' => $attendances->whereIn('status', ['present', 'late', 'half_day'])->count(),
             'missed_lectures' => 0,
             'late_joined_lectures' => 0,
             'total_scheduled_minutes' => 0,
-            'total_payable_regular_minutes' => (int) $attendances->sum('worked_minutes'),
+            'total_payable_regular_minutes' => (int) $attendances->whereIn('status', ['present', 'late', 'half_day'])->sum('worked_minutes'),
             'approved_extra_class_minutes' => 0,
             'deducted_minutes' => 0,
             'gross_salary' => round($grossSalary, 2),
@@ -259,6 +282,7 @@ class SalaryCalculationService
                 'per_day_rate' => $attendanceDeduction['per_day_rate'],
                 'working_days_in_month' => $attendanceDeduction['working_days_in_month'],
                 'attendance_deduction' => $attendanceDeduction['deduction_amount'],
+                'attendance' => $attendanceDeduction['summary'],
             ],
         ];
     }
@@ -284,6 +308,27 @@ class SalaryCalculationService
 
             return $payment;
         });
+    }
+
+    public function calculateAndStoreAllForMonth(string $salaryMonth): int
+    {
+        $count = 0;
+
+        Teacher::where('status', 'active')->orderBy('id')->chunkById(100, function ($teachers) use ($salaryMonth, &$count) {
+            foreach ($teachers as $teacher) {
+                $this->calculateAndStoreTeacher($teacher, $salaryMonth);
+                $count++;
+            }
+        });
+
+        Staff::where('status', 'active')->orderBy('id')->chunkById(100, function ($staffMembers) use ($salaryMonth, &$count) {
+            foreach ($staffMembers as $staff) {
+                $this->calculateAndStoreStaff($staff, $salaryMonth);
+                $count++;
+            }
+        });
+
+        return $count;
     }
 
     /**
@@ -350,15 +395,10 @@ class SalaryCalculationService
      */
     private function absentDeduction(float $monthlySalary, string $employeeColumn, int $employeeId, Carbon $start, Carbon $end, ?int $branchId): array
     {
-        $absentDays = StaffAttendance::where($employeeColumn, $employeeId)
-            ->where('status', 'absent')
-            ->whereBetween('attendance_date', [$start->toDateString(), $end->toDateString()])
-            ->count();
-
-        $halfDays = StaffAttendance::where($employeeColumn, $employeeId)
-            ->where('status', 'half_day')
-            ->whereBetween('attendance_date', [$start->toDateString(), $end->toDateString()])
-            ->count();
+        $summary = $this->attendanceSummary($employeeColumn, $employeeId, $start, $end, null, true, $branchId);
+        $dailyStatuses = collect($summary['records'])->groupBy('date')->map(fn ($records) => $records->pluck('status')->unique()->values());
+        $absentDays = $dailyStatuses->filter(fn ($statuses) => ! $statuses->contains(fn ($status) => in_array($status, ['present', 'late', 'half_day', 'leave'], true)))->count();
+        $halfDays = $dailyStatuses->filter(fn ($statuses) => ! $statuses->contains(fn ($status) => in_array($status, ['present', 'late', 'leave'], true)) && $statuses->contains('half_day'))->count();
 
         $workingDays = $this->workingDaysCalculator->workingDays($branchId, $start, $end);
         $perDayRate = $monthlySalary / $workingDays;
@@ -370,7 +410,146 @@ class SalaryCalculationService
             'working_days_in_month' => $workingDays,
             'per_day_rate' => round($perDayRate, 2),
             'deduction_amount' => round($deductibleDays * $perDayRate, 2),
+            'summary' => $summary,
         ];
+    }
+
+    private function attendanceSummary(
+        string $employeeColumn,
+        int $employeeId,
+        Carbon $start,
+        Carbon $end,
+        ?\Illuminate\Support\Collection $rows = null,
+        bool $inferMissing = false,
+        ?int $branchId = null
+    ): array
+    {
+        $rows ??= StaffAttendance::with('batch')->where($employeeColumn, $employeeId)
+            ->whereBetween('attendance_date', [$start->toDateString(), $end->toDateString()])
+            ->orderBy('attendance_date')
+            ->get();
+
+        if ($inferMissing) {
+            $rows = $rows->concat($this->inferredAbsences($employeeColumn, $employeeId, $start, $end, $branchId));
+        }
+
+        $statuses = ['present', 'absent', 'late', 'half_day', 'leave'];
+        $counts = collect($statuses)->mapWithKeys(fn ($status) => [$status => $rows->where('status', $status)->count()])->all();
+
+        return [
+            'counts' => $counts,
+            'record_count' => $rows->count(),
+            'worked_minutes' => (int) $rows->whereIn('status', ['present', 'late', 'half_day'])->sum('worked_minutes'),
+            'records' => $rows->map(fn ($row) => [
+                'date' => is_array($row) ? $row['date'] : Carbon::parse($row->attendance_date)->toDateString(),
+                'status' => is_array($row) ? $row['status'] : $row->status,
+                'first_in_time' => is_array($row) ? $row['first_in_time'] : $row->first_in_time,
+                'last_out_time' => is_array($row) ? $row['last_out_time'] : $row->last_out_time,
+                'worked_minutes' => (int) (is_array($row) ? $row['worked_minutes'] : $row->worked_minutes),
+                'late_minutes' => (int) (is_array($row) ? $row['late_minutes'] : $row->late_minutes),
+                'early_leave_minutes' => (int) (is_array($row) ? $row['early_leave_minutes'] : $row->early_leave_minutes),
+                'batch' => is_array($row) ? $row['batch'] : ($row->batch_id ? ($row->batch->name ?? ('Batch #' . $row->batch_id)) : null),
+                'remarks' => is_array($row) ? $row['remarks'] : $row->remarks,
+                'source' => is_array($row) ? $row['source'] : $row->source,
+            ])->values()->all(),
+        ];
+    }
+
+    private function inferredAbsences(string $employeeColumn, int $employeeId, Carbon $start, Carbon $end, ?int $branchId): \Illuminate\Support\Collection
+    {
+        $through = $end->copy()->min(now()->startOfDay());
+        if ($through->lt($start)) {
+            return collect();
+        }
+
+        $expected = collect();
+        if ($employeeColumn === 'teacher_id') {
+            $timetables = Timetable::with('batch')->where('teacher_id', $employeeId)
+                ->where('status', 'scheduled')
+                ->where(function ($query) use ($start, $through) {
+                    $query->whereBetween('schedule_date', [$start->toDateString(), $through->toDateString()])
+                        ->orWhereNull('schedule_date');
+                })->get();
+
+            foreach (CarbonPeriod::create($start, $through) as $date) {
+                foreach ($timetables as $timetable) {
+                    $matchesDate = $timetable->schedule_date
+                        ? Carbon::parse($timetable->schedule_date)->isSameDay($date)
+                        : strtolower((string) $timetable->day_of_week) === strtolower($date->format('l'));
+                    if ($matchesDate) {
+                        $expected->push(['date' => $date->toDateString(), 'batch_id' => $timetable->batch_id, 'batch' => $timetable->batch->name ?? null, 'timetable_id' => $timetable->id]);
+                    }
+                }
+            }
+        } else {
+            $staffTimetables = StaffTimetable::where('staff_id', $employeeId)
+                ->where('status', 'scheduled')
+                ->where(function ($query) use ($start, $through) {
+                    $query->whereBetween('schedule_date', [$start->toDateString(), $through->toDateString()])
+                        ->orWhereNull('schedule_date');
+                })->get();
+
+            if ($staffTimetables->isNotEmpty()) {
+                foreach (CarbonPeriod::create($start, $through) as $date) {
+                    if ($staffTimetables->contains(fn ($timetable) => $timetable->schedule_date
+                        ? Carbon::parse($timetable->schedule_date)->isSameDay($date)
+                        : strtolower((string) $timetable->day_of_week) === strtolower($date->format('l')))) {
+                        $expected->push(['date' => $date->toDateString(), 'batch_id' => null]);
+                    }
+                }
+            } else {
+                $breakdown = $this->workingDaysCalculator->breakdown($branchId, $start, $through);
+                $branch = $branchId ? \App\Models\Branch::find($branchId) : null;
+                $weeklyOff = (int) ($branch->weekly_off_day ?? Carbon::SUNDAY);
+                $holidays = $breakdown['holiday_dates'];
+                foreach (CarbonPeriod::create($start, $through) as $date) {
+                    if ($date->dayOfWeek !== $weeklyOff && ! in_array($date->toDateString(), $holidays, true)) {
+                        $expected->push(['date' => $date->toDateString(), 'batch_id' => null]);
+                    }
+                }
+            }
+        }
+
+        $existing = StaffAttendance::where($employeeColumn, $employeeId)
+            ->whereBetween('attendance_date', [$start->toDateString(), $through->toDateString()])
+            ->get()
+            ->mapWithKeys(fn ($row) => [Carbon::parse($row->attendance_date)->toDateString() . ':' . ($row->batch_id ?? 'none') => true]);
+
+        return $expected->unique(fn ($item) => $item['date'] . ':' . ($item['batch_id'] ?? 'none'))
+            ->reject(function ($item) use ($existing, $employeeColumn, $employeeId) {
+                $key = $item['date'] . ':' . ($item['batch_id'] ?? 'none');
+                if ($existing->has($key)) {
+                    return true;
+                }
+
+                if ($employeeColumn === 'teacher_id') {
+                    $hasApprovedLecture = FacultyLogBook::where('teacher_id', $employeeId)
+                        ->where('batch_id', $item['batch_id'])
+                        ->whereDate('lecture_date', $item['date'])
+                        ->where('is_salary_eligible', true)
+                        ->exists();
+                    $hasSubstitute = TimetableSubstitution::where('timetable_id', $item['timetable_id'])
+                        ->whereDate('substitution_date', $item['date'])
+                        ->whereNotNull('substitute_teacher_id')
+                        ->exists();
+
+                    return $hasApprovedLecture || $hasSubstitute;
+                }
+
+                return false;
+            })
+            ->map(fn ($item) => [
+                'date' => $item['date'],
+                'status' => 'absent',
+                'first_in_time' => null,
+                'last_out_time' => null,
+                'worked_minutes' => 0,
+                'late_minutes' => 0,
+                'early_leave_minutes' => 0,
+                'batch' => $item['batch'] ?? null,
+                'remarks' => 'No attendance recorded for scheduled workday.',
+                'source' => 'inferred',
+            ])->values();
     }
 
     private function generateSlipNo(): string

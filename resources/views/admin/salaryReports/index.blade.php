@@ -64,6 +64,15 @@
             </button>
         </div>
     </form>
+    @if(auth()->user()->is_admin)
+        <form method="POST" action="{{ route('admin.salary-reports.calculate-all') }}" style="padding:0 16px 16px;">
+            @csrf
+            <input type="hidden" name="salary_month" value="{{ $salaryMonth }}">
+            <button class="btn-outline" type="submit" onclick="return confirm('Generate or refresh salary records for every active teacher and staff member for {{ $salaryMonth }}?')">
+                <i class="fas fa-users"></i> Generate All Salaries for {{ $salaryMonth }}
+            </button>
+        </form>
+    @endif
 </div>
 @endcan
 

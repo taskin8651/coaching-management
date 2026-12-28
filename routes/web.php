@@ -111,6 +111,8 @@ Route::resource('staff-attendances', 'StaffAttendancesController')->only(['index
 
 // Faculty Log Book
 Route::post('faculty-log-books/{faculty_log_book}/approve', 'FacultyLogBooksController@approve')->name('faculty-log-books.approve');
+Route::post('faculty-log-books/{faculty_log_book}/refresh-punch-times', 'FacultyLogBooksController@refreshPunchTimes')->name('faculty-log-books.refresh-punch-times');
+Route::post('faculty-log-books/refresh-all-punch-times', 'FacultyLogBooksController@refreshAllPunchTimes')->name('faculty-log-books.refresh-all-punch-times');
 Route::get('faculty-log-books/timetable', 'FacultyLogBooksController@timetable')->name('faculty-log-books.timetable');
 Route::delete('faculty-log-books/media/{media}', 'FacultyLogBooksController@deleteMedia')->name('faculty-log-books.media.destroy');
 Route::resource('faculty-log-books', 'FacultyLogBooksController')->except([ 'destroy']);
@@ -123,6 +125,7 @@ Route::resource('extra-classes', 'ExtraClassesController')->except(['show', 'des
 // Salary Reports / Calculation
 Route::get('salary-reports', 'SalaryReportsController@index')->name('salary-reports.index');
 Route::post('salary-reports/calculate', 'SalaryReportsController@calculate')->name('salary-reports.calculate');
+Route::post('salary-reports/calculate-all', 'SalaryReportsController@calculateAll')->name('salary-reports.calculate-all');
 
 // Holidays
 Route::delete('holidays/destroy', 'HolidaysController@massDestroy')->name('holidays.massDestroy');

@@ -22,6 +22,16 @@
 
 <div class="show-actions">
 
+    @if(auth()->user()->is_admin || auth()->user()->can('faculty_log_approve'))
+        <form method="POST" action="{{ route('admin.faculty-log-books.refresh-punch-times', $faculty_log_book->id) }}">
+            @csrf
+            <button type="submit" class="btn-outline">
+                <i class="fas fa-sync-alt"></i>
+                Refresh Punch Times
+            </button>
+        </form>
+    @endif
+
     @can('faculty_log_edit')
         <a href="{{ route('admin.faculty-log-books.edit', $faculty_log_book->id) }}"
            class="btn-primary">
@@ -293,7 +303,7 @@
 
 
             <div class="detail-row">
-                <span class="detail-label">Actual End</span>
+                <span class="detail-label">Last Punch Out</span>
                 <span class="detail-value">
                     {{ $faculty_log_book->actual_end_time ?? '-' }}
                 </span>
@@ -301,19 +311,7 @@
 
 
             <div class="detail-row">
-                <span class="detail-label">Actual Time Source</span>
-                <span class="detail-value">
-                    @if($faculty_log_book->is_actual_verified)
-                        <span style="color:#059669;"><i class="fas fa-check-circle"></i> Verified from attendance punch</span>
-                    @else
-                        <span style="color:#D97706;"><i class="fas fa-clock"></i> Estimated from timetable (attendance not punched out yet)</span>
-                    @endif
-                </span>
-            </div>
-
-
-            <div class="detail-row">
-                <span class="detail-label">Salary Minutes</span>
+                <span class="detail-label">Payable Minutes</span>
                 <span class="detail-value">
                     {{ $faculty_log_book->salary_minutes ?? 0 }} minutes
                 </span>

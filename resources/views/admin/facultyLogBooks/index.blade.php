@@ -20,6 +20,14 @@
         </a>
     @endcan
     @endif
+    @if(auth()->user()->is_admin)
+        <form method="POST" action="{{ route('admin.faculty-log-books.refresh-all-punch-times') }}" onsubmit="return confirm('Refresh punch times and payable minutes for every faculty log?')">
+            @csrf
+            <button type="submit" class="btn-outline">
+                <i class="fas fa-sync-alt"></i> Refresh All Faculty Logs
+            </button>
+        </form>
+    @endif
 </div>
 
 <div class="stats-grid">
@@ -120,11 +128,6 @@
                                 {{ $log->actual_start_time ?? '-' }} - {{ $log->actual_end_time ?? '-' }}
                             </span>
 
-                            @if($log->is_actual_verified)
-                                <p class="table-sub-text" style="color:#059669;"><i class="fas fa-check-circle"></i> From attendance</p>
-                            @else
-                                <p class="table-sub-text" style="color:#D97706;"><i class="fas fa-clock"></i> Estimated (pending punch-out)</p>
-                            @endif
                         </td>
 
                         <td>
@@ -169,6 +172,15 @@
                                         View
                                     </a>
                                 @endcan
+
+                                @if(auth()->user()->is_admin || auth()->user()->can('faculty_log_approve'))
+                                    <form method="POST" action="{{ route('admin.faculty-log-books.refresh-punch-times', $log->id) }}" style="display:inline;">
+                                        @csrf
+                                        <button type="submit" class="btn-outline" title="Refresh punch times and payable minutes">
+                                            <i class="fas fa-sync-alt"></i> Refresh Punches
+                                        </button>
+                                    </form>
+                                @endif
 
                                 @if(auth()->user()->roles()->where('title', 'Teacher')->exists() && $log->teacher_id === optional(auth()->user()->teacherProfile)->id)
                                 @can('faculty_log_edit')

@@ -100,4 +100,16 @@ class SalaryReportsController extends Controller
         return redirect()->route('admin.salary-reports.index', ['salary_month' => $data['salary_month']])
             ->with('message', $message);
     }
+
+    public function calculateAll(Request $request, SalaryCalculationService $service)
+    {
+        abort_if(Gate::denies('salary_calculate'), Response::HTTP_FORBIDDEN, '403 Forbidden');
+        abort_unless(auth()->user()->is_admin, Response::HTTP_FORBIDDEN, '403 Forbidden');
+
+        $data = $request->validate(['salary_month' => ['required', 'date_format:Y-m']]);
+        $count = $service->calculateAndStoreAllForMonth($data['salary_month']);
+
+        return redirect()->route('admin.salary-reports.index', ['salary_month' => $data['salary_month']])
+            ->with('message', "Salary generated or updated for {$count} active teachers and staff.");
+    }
 }

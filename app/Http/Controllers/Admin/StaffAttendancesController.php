@@ -66,7 +66,7 @@ class StaffAttendancesController extends Controller
             'attendance_date' => ['required', 'date'],
             'first_in_time' => ['nullable', 'date_format:H:i'],
             'last_out_time' => ['nullable', 'date_format:H:i'],
-            'status' => ['required', 'in:present,absent,late,half_day'],
+            'status' => ['required', 'in:present,absent,late,half_day,leave'],
             'remarks' => ['nullable', 'string'],
         ]);
 
