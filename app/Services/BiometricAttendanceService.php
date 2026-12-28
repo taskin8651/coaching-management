@@ -221,17 +221,10 @@ class BiometricAttendanceService
             }
         }
 
-        $attendanceKeys = $teacherId
-            ? [
-                'teacher_id' => $teacherId,
-                'attendance_date' => $log->punch_time->toDateString(),
-                'batch_id' => $timetable->batch_id,
-            ]
-            : [
-                'user_id' => $userId,
-                'attendance_date' => $log->punch_time->toDateString(),
-            ];
-        $attendance = StaffAttendance::firstOrNew($attendanceKeys);
+        $attendance = StaffAttendance::firstOrNew([
+            'user_id' => $userId,
+            'attendance_date' => $log->punch_time->toDateString(),
+        ]);
 
         $punchTime = $log->punch_time;
 
@@ -246,7 +239,7 @@ class BiometricAttendanceService
 
         if ($teacherId) {
             $teacher = $this->teacherFromId($teacherId);
-            $teacherBounds = $teacher && $timetable ? $this->teacherDayScheduleBounds($log, $timetable) : null;
+            $teacherBounds = $teacher ? $this->teacherDayScheduleBounds($teacher, $log) : null;
             $punchType = $this->inferTeacherPunchType($attendance, $punchTime, $teacherBounds, $log->punch_type);
         } else {
             $punchType = $this->inferStaffPunchType($attendance, $log->punch_type);
@@ -314,17 +307,104 @@ class BiometricAttendanceService
         );
 
         $late = $logBook->actual_start_time && Carbon::parse($logBook->actual_start_time)->greaterThan(Carbon::parse($timetable->start_time)->addMinutes($setting->teacher_grace_minutes));
+        $wasApproved = $logBook->approval_status === 'approved';
 
-        $logBook->fill([
+        $data = [
             'branch_id' => $teacher->branch_id,
-            'log_status' => $late ? 'late_entry' : 'draft',
-            'approval_status' => 'pending',
             'scheduled_minutes' => $minutes['scheduled_minutes'],
             'salary_minutes' => $minutes['salary_minutes'],
-            'is_salary_eligible' => false,
-        ]);
+            'is_salary_eligible' => $wasApproved && $minutes['salary_minutes'] > 0,
+        ];
+
+        if (! $wasApproved) {
+            $data['log_status'] = $late ? 'late_entry' : 'draft';
+            $data['approval_status'] = 'pending';
+        }
+
+        $logBook->fill($data);
 
         $logBook->save();
+        $this->refreshTeacherDayFacultyLogs($teacher, $date);
+    }
+
+    public function refreshTeacherDayFacultyLogs(Teacher $teacher, string $date): bool
+    {
+        $attendanceRows = StaffAttendance::where('teacher_id', $teacher->id)
+            ->whereDate('attendance_date', $date)
+            ->get();
+        $logs = FacultyLogBook::where('teacher_id', $teacher->id)
+            ->whereDate('lecture_date', $date)
+            ->get();
+        $biometricPunches = $teacher->biometric_id
+            ? BiometricDeviceLog::where('user_type', 'teacher')
+                ->where('biometric_user_id', $teacher->biometric_id)
+                ->whereDate('punch_time', $date)
+                ->pluck('punch_time')
+            : collect();
+
+        if ($biometricPunches->isNotEmpty()) {
+            $firstIns = $biometricPunches->map(fn ($time) => Carbon::parse($time));
+            $lastOuts = $firstIns;
+        } else {
+            $firstIns = $attendanceRows->pluck('first_in_time')->filter()
+                ->merge($logs->pluck('actual_start_time')->filter())
+                ->map(fn ($time) => Carbon::parse($time));
+            $lastOuts = $attendanceRows->pluck('last_out_time')->filter()
+                ->merge($logs->pluck('actual_end_time')->filter())
+                ->map(fn ($time) => Carbon::parse($time));
+        }
+
+        if ($firstIns->isEmpty() || $lastOuts->isEmpty()) {
+            return false;
+        }
+
+        $dayFirstIn = $firstIns->sort()->first();
+        $dayLastOut = $lastOuts->sort()->last();
+
+        foreach ($logs as $logBook) {
+            $minutes = app(SalaryCalculationService::class)->payableMinutes(
+                $logBook->scheduled_start_time,
+                $logBook->scheduled_end_time,
+                $dayFirstIn->format('H:i:s'),
+                $dayLastOut->format('H:i:s')
+            );
+
+            $logBook->actual_start_time = $dayFirstIn->format('H:i:s');
+            $logBook->actual_end_time = $dayLastOut->format('H:i:s');
+            $logBook->scheduled_minutes = $minutes['scheduled_minutes'];
+            $logBook->salary_minutes = $minutes['salary_minutes'];
+            if ($logBook->approval_status === 'approved') {
+                $logBook->is_salary_eligible = $minutes['salary_minutes'] > 0;
+            }
+            // Refresh only punch-derived fields. Skip the model's unique-key saving hook,
+            // which can collide with legacy duplicate faculty-log slots in existing data.
+            $logBook->saveQuietly();
+        }
+
+        return $logs->isNotEmpty();
+    }
+
+    public function refreshAllTeacherFacultyLogs(): array
+    {
+        $days = FacultyLogBook::query()
+            ->select('teacher_id', 'lecture_date')
+            ->groupBy('teacher_id', 'lecture_date')
+            ->get();
+        $teachers = Teacher::whereIn('id', $days->pluck('teacher_id')->unique())->get()->keyBy('id');
+        $refreshed = 0;
+
+        foreach ($days as $day) {
+            $teacher = $teachers->get($day->teacher_id);
+            if ($teacher && $this->refreshTeacherDayFacultyLogs($teacher, Carbon::parse($day->lecture_date)->toDateString())) {
+                $refreshed++;
+            }
+        }
+
+        return [
+            'total_days' => $days->count(),
+            'refreshed_days' => $refreshed,
+            'skipped_days' => $days->count() - $refreshed,
+        ];
     }
 
     private function inferTeacherPunchType(StaffAttendance $attendance, Carbon $punchTime, ?array $bounds, ?string $punchType): string
@@ -344,17 +424,28 @@ class BiometricAttendanceService
         return $this->normalizePunchType($punchType);
     }
 
-    private function teacherDayScheduleBounds(BiometricDeviceLog $log, Timetable $timetable): ?array
+    private function teacherDayScheduleBounds(Teacher $teacher, BiometricDeviceLog $log): ?array
     {
-        if (! $timetable->start_time || ! $timetable->end_time) {
+        $rows = Timetable::where('teacher_id', $teacher->id)
+            ->where('status', 'scheduled')
+            ->where(function ($query) use ($log) {
+                $query->whereDate('schedule_date', $log->punch_time->toDateString())
+                    ->orWhere('day_of_week', $log->punch_time->format('l'));
+            })
+            ->get()
+            ->filter(function ($row) {
+                return $row->start_time && $row->end_time;
+            });
+
+        if ($rows->isEmpty()) {
             return null;
         }
 
         $date = $log->punch_time->toDateString();
 
         return [
-            'earliest_start' => Carbon::parse($date . ' ' . $timetable->start_time),
-            'latest_end' => Carbon::parse($date . ' ' . $timetable->end_time),
+            'earliest_start' => Carbon::parse($date . ' ' . $rows->min('start_time')),
+            'latest_end' => Carbon::parse($date . ' ' . $rows->max('end_time')),
         ];
     }
 
@@ -384,11 +475,9 @@ class BiometricAttendanceService
 
                 return $time->betweenIncluded($start, $end);
             })
-            ->sortBy(function ($row) use ($time, $log) {
-                $anchorTime = $log->punch_type === 'out' ? $row->end_time : $row->start_time;
-                $anchor = Carbon::parse($time->toDateString() . ' ' . $anchorTime);
-
-                return abs($time->diffInSeconds($anchor, false));
+            ->sortBy(function ($row) use ($time) {
+                $start = Carbon::parse($time->toDateString() . ' ' . $row->start_time);
+                return abs($time->diffInSeconds($start, false));
             })
             ->first();
     }
