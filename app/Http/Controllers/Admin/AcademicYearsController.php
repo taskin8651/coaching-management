@@ -133,9 +133,11 @@ class AcademicYearsController extends Controller
     private function saveYear(AcademicYear $year, array $data): void
     {
         DB::transaction(function () use ($year, $data) {
-            $years = AcademicYear::orderBy('id')->lockForUpdate()->get();
+            // Serialize changes to the current year and keep the related rows locked.
+            AcademicYear::orderBy('id')->lockForUpdate()->get();
+
             if ($year->exists) {
-                $year = $years->findOrFail($year->id);
+                $year = AcademicYear::lockForUpdate()->findOrFail($year->id);
                 if ($year->name !== $data['name'] && $this->inUse($year)) {
                     throw ValidationException::withMessages(['name' => 'A linked academic year cannot be renamed.']);
                 }
