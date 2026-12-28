@@ -96,7 +96,7 @@ class TeacherAttendancesController extends Controller
         $data = $request->validate([
             'teacher_id' => ['required', 'exists:teachers,id'], 'batch_id' => ['required', 'exists:batches,id'],
             'attendance_date' => ['required', 'date'], 'first_in_time' => ['nullable', 'date_format:H:i'],
-            'last_out_time' => ['nullable', 'date_format:H:i'], 'status' => ['required', 'in:present,absent,late,half_day'], 'remarks' => ['nullable', 'string'],
+            'last_out_time' => ['nullable', 'date_format:H:i'], 'status' => ['required', 'in:present,absent,late,half_day,leave'], 'remarks' => ['nullable', 'string'],
         ]);
         $teacher = $this->scopeBranchQuery(Teacher::query())->findOrFail($data['teacher_id']);
         $batch = $this->scopeBatchQuery(Batch::query())->findOrFail($data['batch_id']);

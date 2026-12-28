@@ -342,6 +342,19 @@
             </tbody>
         </table>
 
+        @php($attendance = $salaryPayment->salary_calculation_payload['attendance'] ?? null)
+        @if($attendance)
+            <div class="info-card" style="margin-top:20px;">
+                <p class="info-title">Attendance Summary</p>
+                <p class="info-line">
+                    @foreach(($attendance['counts'] ?? []) as $status => $count)
+                        <strong style="min-width:0;margin-right:12px;">{{ ucfirst(str_replace('_', ' ', $status)) }}:</strong>{{ $count }}
+                    @endforeach
+                </p>
+                <p class="info-line"><strong>Worked Minutes:</strong> {{ $attendance['worked_minutes'] ?? 0 }}</p>
+            </div>
+        @endif
+
         <div class="summary-box">
             <div class="summary-row">
                 <span>Net Salary</span>

@@ -11,6 +11,7 @@ use App\Models\StaffAttendance;
 use App\Models\Teacher;
 use App\Models\Timetable;
 use App\Services\HomeworkAssignmentService;
+use App\Services\BiometricAttendanceService;
 use App\Services\SalaryCalculationService;
 use App\Services\WhatsappService;
 use Carbon\Carbon;
@@ -76,7 +77,7 @@ class FacultyLogBooksController extends Controller
         $attachments = $validated['attachments'] ?? [];
         unset($validated['attachments']);
 
-        if ($actual = $this->attendanceActualTimes($teacher->id, $validated['batch_id'], $validated['lecture_date'])) {
+        if ($actual = $this->attendanceActualTimes($teacher->id, $validated['lecture_date'])) {
             $validated = array_merge($validated, $actual);
         }
 
@@ -115,7 +116,7 @@ class FacultyLogBooksController extends Controller
         $attachments = $validated['attachments'] ?? [];
         unset($validated['attachments']);
 
-        if ($actual = $this->attendanceActualTimes($teacher->id, $validated['batch_id'], $validated['lecture_date'])) {
+        if ($actual = $this->attendanceActualTimes($teacher->id, $validated['lecture_date'])) {
             $validated = array_merge($validated, $actual);
         }
 
@@ -162,7 +163,7 @@ class FacultyLogBooksController extends Controller
         // Attendance may have been completed after the log was first submitted — re-sync the
         // actual times (and the salary minutes they drive) from real punch data before this
         // log's numbers are locked in by approval.
-        if ($actual = $this->attendanceActualTimes($facultyLogBook->teacher_id, $facultyLogBook->batch_id, $facultyLogBook->lecture_date)) {
+        if ($actual = $this->attendanceActualTimes($facultyLogBook->teacher_id, $facultyLogBook->lecture_date)) {
             $minutes = $salaryService->payableMinutes(
                 $facultyLogBook->scheduled_start_time,
                 $facultyLogBook->scheduled_end_time,
@@ -185,6 +186,34 @@ class FacultyLogBooksController extends Controller
         }
 
         return back()->with('message', 'Faculty log approved successfully.');
+    }
+
+    public function refreshPunchTimes(FacultyLogBook $facultyLogBook, BiometricAttendanceService $attendanceService)
+    {
+        abort_unless(auth()->user()->is_admin || Gate::allows('faculty_log_approve'), Response::HTTP_FORBIDDEN, '403 Forbidden');
+        $this->assertBranchAccess($facultyLogBook);
+
+        $teacher = Teacher::findOrFail($facultyLogBook->teacher_id);
+        $refreshed = $attendanceService->refreshTeacherDayFacultyLogs(
+            $teacher,
+            Carbon::parse($facultyLogBook->lecture_date)->toDateString()
+        );
+
+        return back()->with($refreshed ? 'message' : 'error', $refreshed
+            ? 'Punch times and payable minutes refreshed for all of this teacher’s batches on the selected date.'
+            : 'A complete first punch-in and last punch-out were not found for this date.');
+    }
+
+    public function refreshAllPunchTimes(BiometricAttendanceService $attendanceService)
+    {
+        abort_unless(auth()->user()->is_admin, Response::HTTP_FORBIDDEN, '403 Forbidden');
+
+        $result = $attendanceService->refreshAllTeacherFacultyLogs();
+
+        return redirect()->route('admin.faculty-log-books.index')->with(
+            'message',
+            "Refreshed {$result['refreshed_days']} teacher dates. Skipped {$result['skipped_days']} dates without complete punch data."
+        );
     }
 
     /**
@@ -234,16 +263,17 @@ class FacultyLogBooksController extends Controller
             return;
         }
 
-        $verifiedKeys = StaffAttendance::whereIn('teacher_id', $logs->pluck('teacher_id')->unique())
-            ->whereIn('batch_id', $logs->pluck('batch_id')->unique())
-            ->whereNotNull('first_in_time')
-            ->whereNotNull('last_out_time')
-            ->get(['teacher_id', 'batch_id', 'attendance_date'])
-            ->map(fn ($row) => $row->teacher_id . ':' . $row->batch_id . ':' . $row->attendance_date)
+        $verifiedDays = StaffAttendance::whereIn('teacher_id', $logs->pluck('teacher_id')->unique())
+            ->whereIn('attendance_date', $logs->pluck('lecture_date')->unique())
+            ->get(['teacher_id', 'attendance_date', 'first_in_time', 'last_out_time'])
+            ->groupBy(fn ($row) => $row->teacher_id . ':' . Carbon::parse($row->attendance_date)->toDateString())
+            ->filter(fn ($rows) => $rows->contains(fn ($row) => $row->first_in_time) && $rows->contains(fn ($row) => $row->last_out_time))
+            ->keys()
             ->flip();
 
-        $logs->each(function (FacultyLogBook $log) use ($verifiedKeys) {
-            $log->is_actual_verified = $verifiedKeys->has($log->teacher_id . ':' . $log->batch_id . ':' . $log->lecture_date);
+        $logs->each(function (FacultyLogBook $log) use ($verifiedDays) {
+            $dayKey = $log->teacher_id . ':' . Carbon::parse($log->lecture_date)->toDateString();
+            $log->is_actual_verified = $verifiedDays->has($dayKey);
         });
     }
 
@@ -310,20 +340,21 @@ class FacultyLogBooksController extends Controller
      * missing or still incomplete (punched in but not yet out) — callers should fall back to
      * the scheduled timetable time in that case, since there's nothing real to use yet.
      */
-    private function attendanceActualTimes(int $teacherId, int $batchId, string $lectureDate): ?array
+    private function attendanceActualTimes(int $teacherId, string $lectureDate): ?array
     {
-        $attendance = StaffAttendance::where('teacher_id', $teacherId)
-            ->where('batch_id', $batchId)
+        $attendances = StaffAttendance::where('teacher_id', $teacherId)
             ->where('attendance_date', $lectureDate)
-            ->first();
+            ->get();
+        $firstIn = $attendances->pluck('first_in_time')->filter()->map(fn ($time) => Carbon::parse($time))->sort()->first();
+        $lastOut = $attendances->pluck('last_out_time')->filter()->map(fn ($time) => Carbon::parse($time))->sort()->last();
 
-        if (! $attendance || ! $attendance->first_in_time || ! $attendance->last_out_time) {
+        if (! $firstIn || ! $lastOut) {
             return null;
         }
 
         return [
-            'actual_start_time' => Carbon::parse($attendance->first_in_time)->format('H:i'),
-            'actual_end_time' => Carbon::parse($attendance->last_out_time)->format('H:i'),
+            'actual_start_time' => $firstIn->format('H:i'),
+            'actual_end_time' => $lastOut->format('H:i'),
         ];
     }
 

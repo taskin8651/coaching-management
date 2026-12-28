@@ -18,6 +18,7 @@ class Kernel extends ConsoleKernel
         $schedule->command('erp:send-homework-incomplete-alerts')->dailyAt('18:00');
         $schedule->command('erp:send-maintenance-alerts')->dailyAt('10:00');
         $schedule->command('erp:send-low-inventory-alerts')->dailyAt('10:30');
+        $schedule->command('erp:generate-monthly-salaries')->monthlyOn(1, '00:10');
     }
 
     /**

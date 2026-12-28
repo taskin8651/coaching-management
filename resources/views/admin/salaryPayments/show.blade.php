@@ -186,6 +186,79 @@
             </div>
         </div>
 
+        @php
+            $calculation = $salaryPayment->salary_calculation_payload ?? [];
+            $attendance = $calculation['attendance'] ?? null;
+        @endphp
+        @if($attendance)
+            <div class="detail-card mb-3">
+                <div class="detail-section-head">
+                    <div class="detail-section-icon"><i class="fas fa-calendar-check"></i></div>
+                    <p class="detail-section-title">Attendance Summary</p>
+                </div>
+                <div class="detail-section-body">
+                    <div class="admin-form-grid" style="grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;">
+                        @foreach(($attendance['counts'] ?? []) as $status => $count)
+                            <div class="stat-mini">
+                                <p class="stat-mini-label">{{ ucfirst(str_replace('_', ' ', $status)) }}</p>
+                                <p class="stat-mini-value-sm">{{ $count }}</p>
+                            </div>
+                        @endforeach
+                    </div>
+                    <p class="field-hint">Attendance records: {{ $attendance['record_count'] ?? 0 }} · Worked minutes: {{ $attendance['worked_minutes'] ?? 0 }}</p>
+                    @if(!empty($attendance['records']))
+                        <div class="page-card-table" style="margin-top:12px;">
+                            <table class="min-w-full">
+                                <thead><tr><th>Date</th><th>Status</th><th>Batch</th><th>In</th><th>Out</th><th>Minutes</th><th>Late</th><th>Early Leave</th><th>Remarks</th></tr></thead>
+                                <tbody>
+                                    @foreach($attendance['records'] as $record)
+                                        <tr>
+                                            <td>{{ $record['date'] ?? '-' }}</td>
+                                            <td>{{ ucfirst(str_replace('_', ' ', $record['status'] ?? '-')) }}</td>
+                                            <td>{{ $record['batch'] ?? '-' }}</td>
+                                            <td>{{ $record['first_in_time'] ?? '-' }}</td>
+                                            <td>{{ $record['last_out_time'] ?? '-' }}</td>
+                                            <td>{{ $record['worked_minutes'] ?? 0 }}</td>
+                                            <td>{{ $record['late_minutes'] ?? 0 }}</td>
+                                            <td>{{ $record['early_leave_minutes'] ?? 0 }}</td>
+                                            <td>{{ $record['remarks'] ?? '-' }}</td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    @endif
+                </div>
+            </div>
+        @endif
+
+        @if(!empty($calculation['lectures']))
+            <div class="detail-card mb-3">
+                <div class="detail-section-head">
+                    <div class="detail-section-icon"><i class="fas fa-chalkboard-teacher"></i></div>
+                    <p class="detail-section-title">Teacher Lecture Details</p>
+                </div>
+                <div class="page-card-table">
+                    <table class="min-w-full">
+                        <thead><tr><th>Date</th><th>Batch / Subject</th><th>Log Status</th><th>Approval</th><th>Scheduled</th><th>Payable</th><th>Salary Eligible</th></tr></thead>
+                        <tbody>
+                            @foreach($calculation['lectures'] as $lecture)
+                                <tr>
+                                    <td>{{ $lecture['date'] ?? '-' }}</td>
+                                    <td>{{ $lecture['batch'] ?? '-' }} / {{ $lecture['subject'] ?? '-' }}</td>
+                                    <td>{{ ucfirst(str_replace('_', ' ', $lecture['status'] ?? '-')) }}</td>
+                                    <td>{{ ucfirst($lecture['approval_status'] ?? '-') }}</td>
+                                    <td>{{ $lecture['scheduled_minutes'] ?? 0 }} min</td>
+                                    <td>{{ $lecture['salary_minutes'] ?? 0 }} min</td>
+                                    <td>{{ !empty($lecture['salary_eligible']) ? 'Yes' : 'No' }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        @endif
+
         <div class="detail-card">
             <div class="detail-section-head">
                 <div class="detail-section-icon">
