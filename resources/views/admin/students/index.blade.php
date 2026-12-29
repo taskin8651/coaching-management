@@ -13,10 +13,12 @@
     </div>
 
     @can('student_create')
-        <a href="{{ route('admin.students.create') }}" class="btn-primary">
-            <i class="fas fa-plus"></i>
-            Add Student
-        </a>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            @can('student_edit')
+                <a href="{{ route('admin.students.batch-promotion') }}" class="btn-outline"><i class="fas fa-users"></i> Bulk Promote</a>
+            @endcan
+            <a href="{{ route('admin.students.create') }}" class="btn-primary"><i class="fas fa-plus"></i> Add Student</a>
+        </div>
     @endcan
 </div>
 

@@ -228,6 +228,79 @@ class StudentsController extends Controller
         return redirect()->route('admin.students.index')->with('message', 'Student promoted. Switch years to view the new admission.');
     }
 
+    public function batchPromotion(Request $request, AcademicSession $session)
+    {
+        abort_unless(Gate::allows('student_create') && Gate::allows('student_edit'), 403);
+        abort_if($this->isStudent() || $this->isTeacher(), 403);
+
+        $branchId = $this->getUserBranchId();
+        $batches = Batch::query()->where('status', 'active')
+            ->when(! auth()->user()->is_admin, fn ($query) => $query->where('branch_id', $branchId ?: 0))
+            ->orderBy('name')->get();
+        $sourceBatchId = $request->integer('source_batch');
+        $sourceBatch = $batches->firstWhere('id', $sourceBatchId);
+        $students = collect();
+        $years = AcademicYear::where('status', 'active')->get()
+            ->filter(fn ($year) => $year->startsOn()->gt($session->year()->startsOn()))
+            ->sortBy(fn ($year) => $year->startsOn());
+        $targetBatches = $sourceBatch ? Batch::withoutGlobalScope('academicYear')
+            ->where('branch_id', $sourceBatch->branch_id)->where('status', 'active')
+            ->whereIn('academic_year_id', $years->modelKeys())->orderBy('name')->get()->groupBy('academic_year_id') : collect();
+
+        if ($sourceBatch) {
+            $students = Student::with('user')->where('batch_id', $sourceBatch->id)
+                ->where('status', 'active')->whereNotNull('user_id')->orderBy('id')->get();
+        }
+
+        return view('admin.students.promote-batch', compact('batches', 'sourceBatch', 'students', 'years', 'targetBatches'));
+    }
+
+    public function batchPromote(Request $request, StudentPromotion $promotion, AcademicSession $session)
+    {
+        abort_unless(Gate::allows('student_create') && Gate::allows('student_edit'), 403);
+        abort_if($this->isStudent() || $this->isTeacher(), 403);
+        $data = $request->validate([
+            'source_batch' => ['required', 'integer', 'exists:batches,id'],
+            'student_ids' => ['required', 'array', 'min:1'],
+            'student_ids.*' => ['required', 'integer', 'distinct', 'exists:students,id'],
+            'target_batch' => ['required', 'integer'],
+            'class_name' => ['nullable', 'string', 'max:255'],
+        ]);
+        $branchId = $this->getUserBranchId();
+        $sourceBatch = Batch::whereKey($data['source_batch'])->firstOrFail();
+        abort_if(! auth()->user()->is_admin && (int) $sourceBatch->branch_id !== (int) $branchId, 403);
+        $targetBatch = Batch::withoutGlobalScope('academicYear')->whereKey($data['target_batch'])
+            ->where('branch_id', $sourceBatch->branch_id)->where('status', 'active')->first();
+        $targetYear = $targetBatch ? AcademicYear::where('status', 'active')->find($targetBatch->academic_year_id) : null;
+        if (! $targetBatch || ! $targetYear || ! $targetYear->startsOn()->gt($session->year()->startsOn())) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'target_batch' => 'Choose an active batch in a later academic year for this branch.',
+            ]);
+        }
+        $students = Student::whereIn('id', $data['student_ids'])->where('batch_id', $sourceBatch->id)->get();
+        abort_if($students->count() !== count($data['student_ids']), 403, 'Selected students must belong to the selected source batch.');
+        foreach ($students as $student) {
+            $this->checkStudentAccess($student);
+        }
+
+        $success = 0;
+        $failed = [];
+        foreach ($students as $student) {
+            try {
+                $promotion->promote($student, (int) $data['target_batch'], $data['class_name'] ?? null);
+                $success++;
+            } catch (\Illuminate\Validation\ValidationException $exception) {
+                $failed[] = $student->user->name ?? ('Student #' . $student->id);
+            }
+        }
+
+        $message = $success . ' student(s) promoted.';
+        if ($failed) {
+            $message .= ' Skipped: ' . implode(', ', $failed) . ' (already enrolled, no login, or destination batch full).';
+        }
+        return redirect()->route('admin.students.batch-promotion', ['source_batch' => $sourceBatch->id])->with('message', $message);
+    }
+
     public function edit(Student $student)
     {
         abort_if(Gate::denies('student_edit'), Response::HTTP_FORBIDDEN, '403 Forbidden');
