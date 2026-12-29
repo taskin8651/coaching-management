@@ -48,7 +48,7 @@
 
                         <select name="staff_id" id="staff_id" required class="field-input {{ $errors->has('staff_id') ? 'error' : '' }}">
                             @foreach($staffMembers as $id => $name)
-                                <option value="{{ $id }}" {{ old('staff_id', $staffTimetable->staff_id) == $id ? 'selected' : '' }}>{{ $name }}</option>
+                                <option value="{{ $id }}" data-branch-id="{{ $staffBranchIds[$id] ?? '' }}" {{ old('staff_id', $staffTimetable->staff_id) == $id ? 'selected' : '' }}>{{ $name }}</option>
                             @endforeach
                         </select>
                     </div>
@@ -64,12 +64,13 @@
                     <div class="input-icon-wrap">
                         <i class="fas fa-code-branch icon"></i>
 
-                        <select name="branch_id" id="branch_id" class="field-input {{ $errors->has('branch_id') ? 'error' : '' }}">
+                        <select id="branch_id" disabled class="field-input {{ $errors->has('branch_id') ? 'error' : '' }}">
                             <option value="">Select Branch</option>
                             @foreach($branches as $id => $name)
                                 <option value="{{ $id }}" {{ old('branch_id', $staffTimetable->branch_id) == $id ? 'selected' : '' }}>{{ $name }}</option>
                             @endforeach
                         </select>
+                        <input type="hidden" name="branch_id" id="branch_id_value" value="{{ old('branch_id', $staffTimetable->branch_id) }}">
                     </div>
 
                     @if($errors->has('branch_id'))
@@ -95,22 +96,22 @@
             <div class="form-card-body">
 
                 <div class="field-group">
-                    <label class="field-label" for="day_of_week">Day</label>
-
-                    <div class="input-icon-wrap">
-                        <i class="fas fa-calendar-day icon"></i>
-
-                        <select name="day_of_week" id="day_of_week" class="field-input {{ $errors->has('day_of_week') ? 'error' : '' }}">
-                            <option value="">Select Day</option>
-                            @foreach(['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'] as $day)
-                                <option value="{{ $day }}" {{ old('day_of_week', $staffTimetable->day_of_week) == $day ? 'selected' : '' }}>{{ $day }}</option>
-                            @endforeach
-                        </select>
+                    <label class="field-label">Repeat weekly on</label>
+                    <label style="display:flex;align-items:center;gap:8px;margin:0 0 10px;">
+                        <input type="checkbox" id="edit-select-all-weekdays" @checked(count(old('days_of_week', $weeklyDays->all())) === 7)> Select all days
+                    </label>
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;">
+                        @foreach(['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'] as $day)
+                            <label style="display:flex;align-items:center;gap:8px;padding:9px 11px;border:1px solid #dbe3ef;border-radius:8px;">
+                                <input type="checkbox" class="edit-weekly-day" name="days_of_week[]" value="{{ $day }}" {{ in_array($day, old('days_of_week', $weeklyDays->all())) ? 'checked' : '' }}>
+                                {{ $day }}
+                            </label>
+                        @endforeach
                     </div>
-
-                    @if($errors->has('day_of_week'))
-                        <p class="field-error"><i class="fas fa-exclamation-circle"></i> {{ $errors->first('day_of_week') }}</p>
+                    @if($errors->has('days_of_week'))
+                        <p class="field-error"><i class="fas fa-exclamation-circle"></i> {{ $errors->first('days_of_week') }}</p>
                     @endif
+                    <p class="field-hint">Select the weekly days for this duty. The same timing and location will be used for each selected day.</p>
                 </div>
 
                 <div class="field-group">
@@ -239,4 +240,25 @@
 
 </form>
 
+@endsection
+
+@section('scripts')
+@parent
+<script>
+const staffSelect = document.getElementById('staff_id');
+const branchSelect = document.getElementById('branch_id');
+const branchValue = document.getElementById('branch_id_value');
+function syncStaffBranch() {
+    const branchId = staffSelect.selectedOptions[0]?.dataset.branchId || '';
+    branchSelect.value = String(branchId);
+    branchValue.value = branchId;
+    branchSelect.disabled = !!staffSelect.value;
+}
+staffSelect?.addEventListener('change', syncStaffBranch);
+syncStaffBranch();
+
+document.getElementById('edit-select-all-weekdays')?.addEventListener('change', function () {
+    document.querySelectorAll('.edit-weekly-day').forEach((checkbox) => checkbox.checked = this.checked);
+});
+</script>
 @endsection

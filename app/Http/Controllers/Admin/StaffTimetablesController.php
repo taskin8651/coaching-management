@@ -31,6 +31,28 @@ class StaffTimetablesController extends Controller
 
         $timetables = $timetables->latest()->get();
 
+        $scheduleGroups = $timetables->groupBy(function ($item) {
+            if ($item->schedule_date) {
+                return 'date:' . $item->id;
+            }
+
+            return 'weekly:' . sha1(implode('|', [
+                $item->staff_id,
+                $item->branch_id,
+                $item->start_time,
+                $item->end_time,
+                $item->location ?? '',
+                $item->status,
+                $item->remarks ?? '',
+            ]));
+        })->map(function ($items) {
+            $item = $items->first();
+            $daysOrder = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+            $days = $items->pluck('day_of_week')->filter()->unique()->sortBy(fn ($day) => array_search($day, $daysOrder, true))->values();
+
+            return compact('item', 'days');
+        })->values();
+
         $staffWiseTimetables = $timetables->groupBy('staff_id');
 
         $staffList = $this->scopeBranchQuery(Staff::with('user'))
@@ -38,7 +60,7 @@ class StaffTimetablesController extends Controller
             ->mapWithKeys(fn ($member) => [$member->id => $member->user->name ?? 'Staff #' . $member->id])
             ->prepend('All Staff', '');
 
-        return view('admin.staffTimetables.index', compact('timetables', 'staffWiseTimetables', 'staffList'));
+        return view('admin.staffTimetables.index', compact('timetables', 'scheduleGroups', 'staffWiseTimetables', 'staffList'));
     }
 
     public function create()
@@ -53,13 +75,30 @@ class StaffTimetablesController extends Controller
         abort_if(Gate::denies('staff_timetable_create'), Response::HTTP_FORBIDDEN, '403 Forbidden');
 
         $data = $this->validated($request);
-        $scope = $this->erpScope();
+        $staff = Staff::findOrFail($data['staff_id']);
+        $this->assertBranchAccess($staff);
+        $data['branch_id'] = $staff->branch_id;
 
-        if (! $scope['is_admin']) {
-            $data['branch_id'] = $scope['branch_id'];
+        $days = array_values(array_unique($data['days_of_week'] ?? []));
+        unset($data['days_of_week']);
+
+        if (empty($data['schedule_date']) && empty($days) && ! empty($data['day_of_week'])) {
+            $days = [$data['day_of_week']];
         }
 
-        StaffTimetable::create($data);
+        if (empty($data['schedule_date']) && empty($days)) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'days_of_week' => 'Select at least one weekly day, or choose a specific date.',
+            ]);
+        }
+
+        if (empty($data['schedule_date']) && ! empty($days)) {
+            foreach ($days as $day) {
+                StaffTimetable::create(array_merge($data, ['day_of_week' => $day, 'schedule_date' => null]));
+            }
+        } else {
+            StaffTimetable::create($data);
+        }
 
         return redirect()
             ->route('admin.staff-timetables.index')
@@ -72,7 +111,17 @@ class StaffTimetablesController extends Controller
 
         $this->assertBranchAccess($staffTimetable);
 
-        return view('admin.staffTimetables.edit', $this->formData() + compact('staffTimetable'));
+        $weeklyDays = $staffTimetable->schedule_date ? collect() : StaffTimetable::where('staff_id', $staffTimetable->staff_id)
+            ->where('branch_id', $staffTimetable->branch_id)
+            ->whereNull('schedule_date')
+            ->where('start_time', $staffTimetable->start_time)
+            ->where('end_time', $staffTimetable->end_time)
+            ->where('location', $staffTimetable->location)
+            ->where('status', $staffTimetable->status)
+            ->where('remarks', $staffTimetable->remarks)
+            ->pluck('day_of_week')->unique()->values();
+
+        return view('admin.staffTimetables.edit', $this->formData() + compact('staffTimetable', 'weeklyDays'));
     }
 
     public function update(Request $request, StaffTimetable $staffTimetable)
@@ -81,14 +130,50 @@ class StaffTimetablesController extends Controller
 
         $this->assertBranchAccess($staffTimetable);
 
+        $existingWeeklyRows = $this->weeklyScheduleQuery($staffTimetable)->get();
         $data = $this->validated($request);
-        $scope = $this->erpScope();
+        $staff = Staff::findOrFail($data['staff_id']);
+        $this->assertBranchAccess($staff);
+        $data['branch_id'] = $staff->branch_id;
 
-        if (! $scope['is_admin']) {
-            $data['branch_id'] = $scope['branch_id'];
+        $days = array_values(array_unique($data['days_of_week'] ?? []));
+        unset($data['days_of_week']);
+
+        if (empty($data['schedule_date']) && empty($days) && ! empty($data['day_of_week'])) {
+            $days = [$data['day_of_week']];
         }
 
-        $staffTimetable->update($data);
+        if (empty($data['schedule_date']) && empty($days)) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'days_of_week' => 'Select at least one weekly day, or choose a specific date.',
+            ]);
+        }
+
+        if (empty($data['schedule_date'])) {
+            $data['schedule_date'] = null;
+            $usedIds = [];
+            foreach ($days as $day) {
+                $row = $existingWeeklyRows->first(fn ($existing) => $existing->day_of_week === $day && ! in_array($existing->id, $usedIds, true));
+                $attributes = array_merge($data, ['day_of_week' => $day]);
+                if ($row) {
+                    $row->update($attributes);
+                    $usedIds[] = $row->id;
+                } else {
+                    $row = StaffTimetable::create($attributes);
+                    $usedIds[] = $row->id;
+                }
+            }
+
+            foreach ($existingWeeklyRows->whereNotIn('id', $usedIds) as $unusedRow) {
+                $unusedRow->delete();
+            }
+        } else {
+            $data['day_of_week'] = null;
+            $staffTimetable->update($data);
+            foreach ($existingWeeklyRows->where('id', '!=', $staffTimetable->id) as $otherRow) {
+                $otherRow->delete();
+            }
+        }
 
         return redirect()
             ->route('admin.staff-timetables.index')
@@ -101,7 +186,7 @@ class StaffTimetablesController extends Controller
 
         $this->assertBranchAccess($staffTimetable);
 
-        $staffTimetable->delete();
+        $this->weeklyScheduleQuery($staffTimetable)->delete();
 
         return back()->with('message', 'Staff duty schedule deleted successfully.');
     }
@@ -118,23 +203,43 @@ class StaffTimetablesController extends Controller
             $this->scopeBranchQuery($query);
         }
 
-        $query->delete();
+        foreach ($query->get() as $staffTimetable) {
+            $this->weeklyScheduleQuery($staffTimetable)->delete();
+        }
 
         return response(null, Response::HTTP_NO_CONTENT);
     }
 
     private function formData(): array
     {
+        $staff = $this->scopeBranchQuery(Staff::with('user'))->get();
+
         return [
             'branches' => $this->scopeBranchQuery(Branch::query(), 'id')
                 ->pluck('name', 'id')
                 ->prepend('Optional', ''),
 
-            'staffMembers' => $this->scopeBranchQuery(Staff::with('user'))
-                ->get()
+            'staffMembers' => $staff
                 ->mapWithKeys(fn ($member) => [$member->id => $member->user->name ?? 'Staff #' . $member->id])
                 ->prepend(trans('global.pleaseSelect'), ''),
+            'staffBranchIds' => $staff->mapWithKeys(fn ($member) => [$member->id => $member->branch_id]),
         ];
+    }
+
+    private function weeklyScheduleQuery(StaffTimetable $staffTimetable)
+    {
+        if ($staffTimetable->schedule_date) {
+            return StaffTimetable::whereKey($staffTimetable->id);
+        }
+
+        return StaffTimetable::where('staff_id', $staffTimetable->staff_id)
+            ->where('branch_id', $staffTimetable->branch_id)
+            ->whereNull('schedule_date')
+            ->where('start_time', $staffTimetable->start_time)
+            ->where('end_time', $staffTimetable->end_time)
+            ->where('location', $staffTimetable->location)
+            ->where('status', $staffTimetable->status)
+            ->where('remarks', $staffTimetable->remarks);
     }
 
     private function validated(Request $request): array
@@ -143,6 +248,10 @@ class StaffTimetablesController extends Controller
             'branch_id' => ['nullable', 'exists:branches,id'],
             'staff_id' => ['required', 'exists:staff,id'],
             'day_of_week' => ['nullable', 'string', 'max:20'],
+            'days_of_week' => ['nullable', 'array'],
+            'days_of_week.*' => ['required', 'in:Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday'],
+            'days_of_week' => ['nullable', 'array'],
+            'days_of_week.*' => ['required', 'in:Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday'],
             'schedule_date' => ['nullable', 'date'],
             'start_time' => ['required', 'date_format:H:i'],
             'end_time' => ['required', 'date_format:H:i'],

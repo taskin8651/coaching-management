@@ -8,7 +8,7 @@
     <div>
         <h2 class="admin-page-title">Staff Duty Timetable</h2>
         <p class="admin-page-subtitle">
-            Which staff member is on duty, for how long and at what time
+            Weekly duty days are grouped by staff, time and location
         </p>
     </div>
 
@@ -23,17 +23,17 @@
 <div class="stats-grid">
     <div class="stat-card">
         <p class="stat-label">Total Schedules</p>
-        <p class="stat-value">{{ $timetables->count() }}</p>
+        <p class="stat-value">{{ $scheduleGroups->count() }}</p>
     </div>
 
     <div class="stat-card">
         <p class="stat-label">Scheduled</p>
-        <p class="stat-value">{{ $timetables->where('status', 'scheduled')->count() }}</p>
+        <p class="stat-value">{{ $scheduleGroups->filter(fn ($group) => $group['item']->status === 'scheduled')->count() }}</p>
     </div>
 
     <div class="stat-card">
         <p class="stat-label">Cancelled</p>
-        <p class="stat-value">{{ $timetables->where('status', 'cancelled')->count() }}</p>
+        <p class="stat-value">{{ $scheduleGroups->filter(fn ($group) => $group['item']->status === 'cancelled')->count() }}</p>
     </div>
 
     <div class="stat-card">
@@ -48,7 +48,7 @@
 
         <span class="page-card-note">
             <i class="fas fa-clock"></i>
-            Day/date, timing and location per staff
+            Same staff, timing and location are shown as one schedule group
         </span>
     </div>
 
@@ -69,7 +69,10 @@
             </thead>
 
             <tbody>
-                @foreach($timetables as $item)
+                @foreach($scheduleGroups as $scheduleGroup)
+                    @php
+                        $item = $scheduleGroup['item'];
+                    @endphp
                     <tr data-entry-id="{{ $item->id }}">
                         <td></td>
 
@@ -81,11 +84,9 @@
                             <div class="inline-flex-center">
                                 @php
                                     $staffName = $item->staff->user->name ?? 'Staff';
-                                    $colors = ['#4F46E5','#0EA5E9','#10B981','#F59E0B','#EF4444','#8B5CF6','#EC4899','#14B8A6'];
-                                    $color = $colors[$item->id % count($colors)];
                                 @endphp
 
-                                <div class="avatar-circle" style="background: {{ $color }};">
+                                <div class="avatar-circle" style="background: {{ ['#4F46E5','#0EA5E9','#10B981','#F59E0B','#EF4444','#8B5CF6','#EC4899','#14B8A6'][$item->id % 8] ?? '#4F46E5' }};">
                                     {{ strtoupper(substr($staffName, 0, 1)) }}
                                 </div>
 
@@ -102,7 +103,13 @@
                                 <p class="table-main-text">{{ \Carbon\Carbon::parse($item->schedule_date)->format('d M Y') }}</p>
                                 <p class="table-sub-text">{{ $item->day_of_week ?? \Carbon\Carbon::parse($item->schedule_date)->format('l') }}</p>
                             @else
-                                <p class="table-main-text">{{ $item->day_of_week ?? '-' }}</p>
+                                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                                    @forelse($scheduleGroup['days'] as $day)
+                                        <span class="code-pill">{{ $day }}</span>
+                                    @empty
+                                        <span class="table-main-text">-</span>
+                                    @endforelse
+                                </div>
                                 <p class="table-sub-text">Weekly Schedule</p>
                             @endif
                         </td>
@@ -138,7 +145,7 @@
                                     <form action="{{ route('admin.staff-timetables.destroy', $item->id) }}"
                                           method="POST"
                                           style="display:inline;"
-                                          onsubmit="return confirm('{{ trans('global.areYouSure') }}')">
+                                          onsubmit="return confirm('{{ $item->schedule_date ? trans('global.areYouSure') : 'Delete this entire weekly schedule?' }}')">
                                         @method('DELETE')
                                         @csrf
 
