@@ -341,6 +341,76 @@ class BiometricAttendanceService
         $logBook->save();
     }
 
+    /** Refresh every lecture log for a teacher on a date from that day's first and last punches. */
+    public function refreshTeacherDayFacultyLogs(Teacher $teacher, string $date): bool
+    {
+        $attendances = StaffAttendance::where('teacher_id', $teacher->id)
+            ->whereDate('attendance_date', $date)
+            ->get();
+        $firstIn = $attendances->pluck('first_in_time')->filter()->map(fn ($time) => Carbon::parse($time))->sort()->first();
+        $lastOut = $attendances->pluck('last_out_time')->filter()->map(fn ($time) => Carbon::parse($time))->sort()->last();
+
+        if (! $firstIn || ! $lastOut) {
+            return false;
+        }
+
+        $logs = FacultyLogBook::where('teacher_id', $teacher->id)
+            ->whereDate('lecture_date', $date)
+            ->get();
+        if ($logs->isEmpty()) {
+            return false;
+        }
+
+        $salaryService = app(SalaryCalculationService::class);
+        foreach ($logs as $logBook) {
+            $actualStart = $firstIn->format('H:i:s');
+            $actualEnd = $lastOut->format('H:i:s');
+            $minutes = $salaryService->payableMinutes(
+                $logBook->scheduled_start_time,
+                $logBook->scheduled_end_time,
+                $actualStart,
+                $actualEnd
+            );
+
+            // A legacy duplicate faculty-log key can make the model's saving hook reject an
+            // unrelated punch-time refresh. This update changes only punch/salary fields and
+            // deliberately leaves the immutable unique_key untouched.
+            FacultyLogBook::query()->whereKey($logBook->id)->update([
+                'actual_start_time' => $actualStart,
+                'actual_end_time' => $actualEnd,
+                'scheduled_minutes' => $minutes['scheduled_minutes'],
+                'salary_minutes' => $minutes['salary_minutes'],
+                'is_salary_eligible' => $logBook->approval_status === 'approved' && $minutes['salary_minutes'] > 0,
+            ]);
+        }
+
+        return true;
+    }
+
+    /** Refresh all distinct teacher/date pairs represented by faculty logs. */
+    public function refreshAllTeacherFacultyLogs(): array
+    {
+        $days = FacultyLogBook::query()
+            ->select('teacher_id', 'lecture_date')
+            ->distinct()
+            ->orderBy('teacher_id')
+            ->orderBy('lecture_date')
+            ->get();
+
+        $refreshedDays = 0;
+        $skippedDays = 0;
+        foreach ($days as $day) {
+            $teacher = Teacher::find($day->teacher_id);
+            if ($teacher && $this->refreshTeacherDayFacultyLogs($teacher, Carbon::parse($day->lecture_date)->toDateString())) {
+                $refreshedDays++;
+            } else {
+                $skippedDays++;
+            }
+        }
+
+        return ['refreshed_days' => $refreshedDays, 'skipped_days' => $skippedDays];
+    }
+
     public function inferTeacherPunchType(StaffAttendance $attendance, Carbon $punchTime, ?array $bounds, ?string $punchType): string
     {
         if (! $attendance->first_in_time) {

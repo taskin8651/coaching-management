@@ -6,7 +6,7 @@
 <div class="admin-page-head">
     <div>
         <h2 class="admin-page-title">Salary Reports</h2>
-        <p class="admin-page-subtitle">Regular payable minutes and approved extra class minutes</p>
+        <p class="admin-page-subtitle">Lecture logs, daily attendance, payable minutes and attendance deductions used for salary</p>
     </div>
 </div>
 
@@ -137,11 +137,12 @@
         <table class="min-w-full datatable datatable-SalaryReports">
             <thead>
                 <tr>
-                    <th>Employee</th><th>Pay Basis</th><th>Month</th><th>Scheduled</th><th>Attended</th><th>Missed</th><th>Late</th><th>Scheduled Min</th><th>Regular Min</th><th>Extra Min</th><th>Deducted Min</th><th>Gross</th><th>Extra Amount</th><th>Net</th>
+                    <th>Employee</th><th>Pay Basis</th><th>Month</th><th>Lectures Scheduled</th><th>Lectures Payable</th><th>Lectures Missed</th><th>Late Lectures</th><th>Attendance Present</th><th>Attendance Absent</th><th>Half Days</th><th>Scheduled Min</th><th>Regular Min</th><th>Extra Min</th><th>Deducted Min</th><th>Gross</th><th>Extra Amount</th><th>Attendance Deduction</th><th>Net</th>
                 </tr>
             </thead>
             <tbody>
                 @foreach($payments as $payment)
+                    @php($attendanceCounts = data_get($payment->salary_calculation_payload, 'attendance.counts', []))
                     <tr>
                         <td>{{ $payment->employee_name }}</td>
                         <td>
@@ -158,12 +159,16 @@
                         <td>{{ $payment->attended_lectures }}</td>
                         <td>{{ $payment->missed_lectures }}</td>
                         <td>{{ $payment->late_joined_lectures }}</td>
+                        <td>{{ $attendanceCounts['present'] ?? '-' }}</td>
+                        <td>{{ $attendanceCounts['absent'] ?? '-' }}</td>
+                        <td>{{ $attendanceCounts['half_day'] ?? '-' }}</td>
                         <td>{{ $payment->total_scheduled_minutes }}</td>
                         <td>{{ $payment->total_payable_regular_minutes }}</td>
                         <td>{{ $payment->approved_extra_class_minutes }}</td>
                         <td>{{ $payment->deducted_minutes }}</td>
                         <td>{{ number_format($payment->gross_salary, 2) }}</td>
                         <td>{{ number_format($payment->extra_class_amount, 2) }}</td>
+                        <td>{{ array_key_exists('attendance_deduction', $payment->salary_calculation_payload ?? []) ? number_format((float) $payment->salary_calculation_payload['attendance_deduction'], 2) : '-' }}</td>
                         <td>{{ number_format($payment->net_salary, 2) }}</td>
                     </tr>
                 @endforeach
