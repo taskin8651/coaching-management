@@ -80,8 +80,8 @@
                                 </div>
 
                                 <div>
-                                    <p class="table-main-text">{{ $bioId }}</p>
-                                    <p class="table-sub-text">Biometric ID</p>
+                                    <p class="table-main-text">{{ $log->person_name ?: 'Name not matched' }}</p>
+                                    <p class="table-sub-text">Biometric ID: {{ $bioId }}</p>
                                 </div>
                             </div>
                         </td>

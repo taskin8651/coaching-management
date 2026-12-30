@@ -41,7 +41,13 @@ class FacultyLogBooksController extends Controller
         $logs = $logs->latest()->get();
         $this->flagVerifiedActualTimes($logs);
 
-        return view('admin.facultyLogBooks.index', ['logs' => $logs]);
+        // One faculty row per teacher per lecture date, with all of that day's
+        // batch logs kept available for their individual actions.
+        $logGroups = $logs->groupBy(function (FacultyLogBook $log) {
+            return $log->teacher_id . ':' . Carbon::parse($log->lecture_date)->toDateString();
+        });
+
+        return view('admin.facultyLogBooks.index', ['logs' => $logs, 'logGroups' => $logGroups]);
     }
 
     public function create()

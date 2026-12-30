@@ -79,7 +79,8 @@
             </thead>
 
             <tbody>
-                @foreach($logs as $log)
+                @foreach($logGroups as $dayLogs)
+                    @php $log = $dayLogs->first(); @endphp
                     <tr>
                         <td>
                             <p class="table-main-text">
@@ -108,64 +109,72 @@
                         </td>
 
                         <td>
-                            <p class="table-main-text">{{ $log->batch->name ?? '-' }}</p>
-                            <p class="table-sub-text">Batch</p>
+                            @foreach($dayLogs->pluck('batch.name')->filter()->unique() as $batchName)
+                                <p class="table-main-text">{{ $batchName }}</p>
+                            @endforeach
+                            @if($dayLogs->pluck('batch.name')->filter()->isEmpty()) <p class="table-main-text">-</p> @endif
                         </td>
 
                         <td>
-                            <p class="table-main-text">{{ $log->subject->name ?? '-' }}</p>
-                            <p class="table-sub-text">Subject</p>
+                            @foreach($dayLogs->pluck('subject.name')->filter()->unique() as $subjectName)
+                                <p class="table-main-text">{{ $subjectName }}</p>
+                            @endforeach
+                            @if($dayLogs->pluck('subject.name')->filter()->isEmpty()) <p class="table-main-text">-</p> @endif
                         </td>
 
                         <td>
-                            <span class="code-pill">
-                                {{ $log->scheduled_start_time ?? '-' }} - {{ $log->scheduled_end_time ?? '-' }}
-                            </span>
+                            @foreach($dayLogs as $batchLog)
+                                <span class="code-pill">{{ $batchLog->scheduled_start_time ?? '-' }} - {{ $batchLog->scheduled_end_time ?? '-' }}</span><br>
+                            @endforeach
                         </td>
 
                         <td>
-                            <span class="code-pill">
-                                {{ $log->actual_start_time ?? '-' }} - {{ $log->actual_end_time ?? '-' }}
-                            </span>
+                            @foreach($dayLogs as $batchLog)
+                                <span class="code-pill">{{ $batchLog->actual_start_time ?? '-' }} - {{ $batchLog->actual_end_time ?? '-' }}</span><br>
+                            @endforeach
 
                         </td>
 
                         <td>
                             <span class="status-pill" style="background:#EDE9FE;color:#6D28D9;">
-                                {{ $log->salary_minutes ?? 0 }} min
+                                {{ $dayLogs->sum('salary_minutes') }} min
                             </span>
                         </td>
 
                         <td>
                             <div style="display:flex;flex-direction:column;gap:6px;">
-                                @if($log->log_status == 'completed')
+                            @foreach($dayLogs as $batchLog)
+                                <span style="font-size:11px;color:#64748b;">{{ $batchLog->batch->name ?? 'Batch' }}</span>
+                                @if($batchLog->log_status == 'completed')
                                     <span class="status-pill success">Completed</span>
-                                @elseif($log->log_status == 'cancelled')
+                                @elseif($batchLog->log_status == 'cancelled')
                                     <span class="status-pill" style="background:#FEE2E2;color:#991B1B;">Cancelled</span>
-                                @elseif($log->log_status == 'running')
+                                @elseif($batchLog->log_status == 'running')
                                     <span class="status-pill warning">Running</span>
                                 @else
                                     <span class="status-pill" style="background:#F1F5F9;color:#475569;">
-                                        {{ ucfirst($log->log_status ?? '-') }}
+                                        {{ ucfirst($batchLog->log_status ?? '-') }}
                                     </span>
                                 @endif
 
-                                @if($log->approval_status == 'approved')
+                                @if($batchLog->approval_status == 'approved')
                                     <span class="status-pill success">Approved</span>
-                                @elseif($log->approval_status == 'rejected')
+                                @elseif($batchLog->approval_status == 'rejected')
                                     <span class="status-pill" style="background:#FEE2E2;color:#991B1B;">Rejected</span>
-                                @elseif($log->approval_status == 'pending')
+                                @elseif($batchLog->approval_status == 'pending')
                                     <span class="status-pill warning">Pending</span>
                                 @else
                                     <span class="status-pill" style="background:#F1F5F9;color:#475569;">
-                                        {{ ucfirst($log->approval_status ?? '-') }}
+                                        {{ ucfirst($batchLog->approval_status ?? '-') }}
                                     </span>
                                 @endif
+                            @endforeach
                             </div>
                         </td>
 
                         <td>
                             <div class="action-row">
+                            @foreach($dayLogs as $log)
                                 @can('faculty_log_show')
                                     <a class="btn-outline" href="{{ route('admin.faculty-log-books.show', $log->id) }}">
                                         <i class="fas fa-eye"></i>
@@ -210,6 +219,7 @@
                                         </span>
                                     @endif
                                 @endcan
+                            @endforeach
                             </div>
                         </td>
                     </tr>
